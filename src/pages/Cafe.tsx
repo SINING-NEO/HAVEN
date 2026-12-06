@@ -4,7 +4,13 @@ import { ConnectionBanner } from "../components/ConnectionBanner";
 import { useHelp } from "../components/Help";
 import { PlaceArt } from "../components/PlaceArt";
 import { Screen } from "../components/Screen";
-import { keepPreference, noteCafeOpened, sendBaristaTurn, startBarista } from "../lib/api";
+import {
+  keepPreference,
+  loadLobby,
+  noteCafeOpened,
+  sendBaristaTurn,
+  startBarista,
+} from "../lib/api";
 import { useSession } from "../lib/session";
 import {
   ageLabel,
@@ -41,6 +47,23 @@ export function Cafe() {
   const [error, setError] = useState("");
   const [paused, setPaused] = useState("");
   const [talk, setTalk] = useState(false);
+  const [openSlugs, setOpenSlugs] = useState<string[]>([]);
+
+  // Only suggest a place that is open right now. A closed place is a dead end.
+  useEffect(() => {
+    if (!suggest || !profile?.id) return;
+    let active = true;
+    loadLobby()
+      .then((rooms) => {
+        if (active) setOpenSlugs(rooms.filter((room) => room.is_open).map((room) => room.slug));
+      })
+      .catch(() => {
+        if (active) setOpenSlugs([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [suggest, profile?.id]);
 
   useEffect(() => {
     if (!profile?.id) return;
@@ -187,7 +210,10 @@ export function Cafe() {
           <button
             type="button"
             className="min-h-11 rounded-xl border border-line bg-raised px-4 py-3 font-semibold"
-            onClick={() => setTalk(true)}
+            onClick={() => {
+              setLoading(true);
+              setTalk(true);
+            }}
           >
             Talk with the host
           </button>
@@ -318,7 +344,7 @@ export function Cafe() {
         </button>
       ) : null}
       <div className="mt-6 flex flex-wrap gap-3">
-        {suggest && PLACES[suggest] ? (
+        {suggest && PLACES[suggest] && openSlugs.includes(suggest) ? (
           <Link
             to={`/room/${suggest}`}
             className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-raised px-5 py-3"

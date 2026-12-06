@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Html } from "@react-three/drei";
+import { Html } from "@react-three/drei";
 import { Vector3, type Group } from "three";
 import { avatarTones } from "../components/Avatar";
+import { PlaceArt } from "../components/PlaceArt";
 import type { Presence } from "../lib/types";
 import { Human, type Motion } from "./Human";
+import { MovePad, type Stick } from "./MovePad";
+import { webglAvailable } from "./webgl";
 
 type Seat = [number, number];
 
@@ -252,7 +255,26 @@ function NameTag({ name, listening }: { name: string; listening: boolean }) {
   );
 }
 
-function Player({ color }: { color: string }) {
+function typingTarget(target: EventTarget | null) {
+  const tag = (target as HTMLElement | null)?.tagName;
+  return tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT";
+}
+
+function GlGuard({ onLost }: { onLost: () => void }) {
+  const { gl } = useThree();
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const lost = (event: Event) => {
+      event.preventDefault();
+      onLost();
+    };
+    canvas.addEventListener("webglcontextlost", lost);
+    return () => canvas.removeEventListener("webglcontextlost", lost);
+  }, [gl, onLost]);
+  return null;
+}
+
+function Player({ color, stick, calm }: { color: string; stick: RefObject<Stick>; calm: boolean }) {
   const body = useRef<Group>(null);
   const keys = useRef<Record<string, boolean>>({});
   const motion = useRef<Motion>({ moving: false });
@@ -264,28 +286,49 @@ function Player({ color }: { color: string }) {
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
-      keys.current[event.key.toLowerCase()] = true;
+      if (typingTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key.startsWith("arrow")) event.preventDefault();
+      keys.current[key] = true;
     };
     const up = (event: KeyboardEvent) => {
       keys.current[event.key.toLowerCase()] = false;
     };
+    const stop = () => {
+      keys.current = {};
+      stick.current.x = 0;
+      stick.current.z = 0;
+    };
+    const onHide = () => {
+      if (document.hidden) stop();
+    };
+    const onFocus = (event: FocusEvent) => {
+      const el = event.target as HTMLElement | null;
+      if (el?.closest?.("[data-move-pad]")) return;
+      if (typingTarget(event.target) || el?.closest?.("button, a, textarea, input, select")) stop();
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", onHide);
+    document.addEventListener("focusin", onFocus);
     return () => {
+      stop();
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("visibilitychange", onHide);
+      document.removeEventListener("focusin", onFocus);
     };
-  }, []);
+  }, [stick]);
 
   useFrame((_, delta) => {
     const rig = body.current;
     if (!rig) return;
     const step = Math.min(delta, 0.05);
     const pressed = keys.current;
-    let x = 0;
-    let z = 0;
+    let x = stick.current.x;
+    let z = stick.current.z;
     if (pressed.arrowup || pressed.w) z -= 1;
     if (pressed.arrowdown || pressed.s) z += 1;
     if (pressed.arrowleft || pressed.a) x -= 1;
@@ -305,10 +348,11 @@ function Player({ color }: { color: string }) {
         rig.position.z = nextZ;
       }
       motion.current.moving = moved;
-      yaw.current = dampAngle(yaw.current, Math.atan2(x / length, z / length), 10, step);
+      yaw.current = dampAngle(yaw.current, Math.atan2(x / length, z / length), calm ? 0 : 10, step);
+      if (calm) yaw.current = Math.atan2(x / length, z / length);
     }
     rig.rotation.y = yaw.current;
-    camYaw.current = dampAngle(camYaw.current, yaw.current, 5, step);
+    camYaw.current = calm ? yaw.current : dampAngle(camYaw.current, yaw.current, 5, step);
     const behind = 2.15;
     desired.set(
       rig.position.x - Math.sin(camYaw.current) * behind,
@@ -317,7 +361,8 @@ function Player({ color }: { color: string }) {
     );
     desired.x = Math.min(3.35, Math.max(-3.35, desired.x));
     desired.z = Math.min(3.35, Math.max(-3.35, desired.z));
-    camera.position.lerp(desired, 1 - Math.exp(-7 * step));
+    if (calm) camera.position.copy(desired);
+    else camera.position.lerp(desired, 1 - Math.exp(-7 * step));
     look.set(
       rig.position.x + Math.sin(camYaw.current) * 1.1,
       1.25,
@@ -330,6 +375,17 @@ function Player({ color }: { color: string }) {
     <group ref={body} position={[0, 0, 2.05]}>
       <Human color={color} pose="stand" motion={motion} />
     </group>
+  );
+}
+
+function FlatRoom({ slug }: { slug: string }) {
+  return (
+    <div>
+      <PlaceArt slug={slug} />
+      <p className="px-3 py-3 text-sm text-soft">
+        This browser can’t show the room view. Who is here, the messages, Help, and Leave still work.
+      </p>
+    </div>
   );
 }
 
@@ -356,25 +412,43 @@ export function PlaceSpace({
 }) {
   const room = ROOM[slug] ?? ROOM.lounge;
   const others = people.filter((person) => person.user_id !== selfId).slice(0, SEATS.length);
+  const stick = useRef<Stick>({ x: 0, z: 0 });
+  const [calm, setCalm] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setCalm(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  const [flat, setFlat] = useState(() => !webglAvailable());
+  const loseGl = useCallback(() => setFlat(true), []);
+  if (flat) return <FlatRoom slug={slug} />;
   return (
-    <div className="h-96 w-full">
-      <Canvas
-        shadows
-        camera={{ position: [0, 1.55, 3.3], fov: 42 }}
-        dpr={[1, 1.75]}
-      >
-        <color attach="background" args={[room.sky]} />
-        {slug === "campfire" ? <fog attach="fog" args={["#1B2430", 5, 12]} /> : null}
-        <hemisphereLight args={["#F6F1E8", room.floor, 0.7]} />
-        <directionalLight position={[3, 6, 2]} intensity={slug === "campfire" ? 0.35 : 1.15} castShadow />
-        <Shell slug={slug} />
-        <Furnishings slug={slug} />
-        <ContactShadows position={[0, 0.02, 0]} opacity={0.28} scale={9} blur={2.2} far={3} />
-        <Player color={tone(selfAvatar)} />
-        {others.map((person, index) => (
-          <Seated key={person.visit_id} person={person} seat={SEATS[index]} />
-        ))}
-      </Canvas>
+    <div className="relative">
+      <div className="h-[34vh] min-h-36 w-full max-h-96" aria-hidden="true">
+        <Canvas
+          camera={{ position: [0, 1.55, 3.3], fov: 42 }}
+          dpr={calm ? 1 : [1, 1.5]}
+          gl={{ antialias: !calm, powerPreference: "low-power" }}
+        >
+          <GlGuard onLost={loseGl} />
+          <color attach="background" args={[room.sky]} />
+          {slug === "campfire" ? <fog attach="fog" args={["#1B2430", 5, 12]} /> : null}
+          <hemisphereLight args={["#F6F1E8", room.floor, 0.7]} />
+          <directionalLight position={[3, 6, 2]} intensity={slug === "campfire" ? 0.35 : 1.05} />
+          <Shell slug={slug} />
+          <Furnishings slug={slug} />
+          <Player color={tone(selfAvatar)} stick={stick} calm={calm} />
+          {others.map((person, index) => (
+            <Seated key={person.visit_id} person={person} seat={SEATS[index]} />
+          ))}
+        </Canvas>
+      </div>
+      <div className="absolute left-2 top-2 z-10 max-w-[70%]">
+        <MovePad stick={stick} />
+      </div>
     </div>
   );
 }
