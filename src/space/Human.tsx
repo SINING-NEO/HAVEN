@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 
@@ -65,15 +65,20 @@ export function Human({
   const phase = useRef(0);
   const shirt = color;
   const trousers = useMemo(() => cloth(color, 28, 0.55), [color]);
-  const calm = useMemo(
+  const [calm, setCalm] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    [],
   );
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setCalm(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
 
   useFrame((_, delta) => {
     const step = Math.min(delta, 0.05);
     const moving = pose === "stand" && motion?.current.moving === true && !calm;
-    phase.current += step * (moving ? 7.2 : 1.4);
+    if (!calm) phase.current += step * (moving ? 7.2 : 1.4);
     const swing = moving ? Math.sin(phase.current) : Math.sin(phase.current) * 0.06;
     const lift = moving ? Math.max(0, -swing) : 0;
 
@@ -81,6 +86,20 @@ export function Human({
       hip.current.position.y = 0.78 + (moving ? Math.abs(Math.cos(phase.current)) * 0.03 : 0);
       hip.current.rotation.y = moving ? swing * 0.05 : 0;
     }
+    if (calm && pose === "stand") {
+      if (legL.current) legL.current.rotation.set(0, 0, 0);
+      if (legR.current) legR.current.rotation.set(0, 0, 0);
+      if (kneeL.current) kneeL.current.rotation.set(0, 0, 0);
+      if (kneeR.current) kneeR.current.rotation.set(0, 0, 0);
+      if (armL.current) armL.current.rotation.set(0.15, 0, 0.18);
+      if (armR.current) armR.current.rotation.set(0.15, 0, -0.18);
+      if (elbowL.current) elbowL.current.rotation.set(0.2, 0, 0);
+      if (elbowR.current) elbowR.current.rotation.set(0.2, 0, 0);
+      if (spine.current) spine.current.rotation.set(0, 0, 0);
+      if (head.current) head.current.rotation.set(0, 0, 0);
+      return;
+    }
+
     if (pose === "sit") {
       if (legL.current) legL.current.rotation.x = -1.25;
       if (legR.current) legR.current.rotation.x = -1.25;

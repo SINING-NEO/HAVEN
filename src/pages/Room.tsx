@@ -1,11 +1,15 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { Avatar } from "../components/Avatar";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { useHelp } from "../components/Help";
 import { PlaceArt } from "../components/PlaceArt";
-import { PlaceSpace } from "../space/PlaceSpace";
 import { Screen } from "../components/Screen";
+
+// The 3D scene (three.js) loads only when a member has actually entered a place.
+const PlaceSpace = lazy(() =>
+  import("../space/PlaceSpace").then((module) => ({ default: module.PlaceSpace })),
+);
 import {
   acknowledge,
   blockUser,
@@ -83,6 +87,23 @@ export function Room() {
   const [ackKind, setAckKind] = useState<AckKind | "">("");
   const [ackNote, setAckNote] = useState("");
   const [ackError, setAckError] = useState("");
+  const [dialogError, setDialogError] = useState("");
+  const [live, setLive] = useState(true);
+  const visitRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    visitRef.current = visitId;
+  }, [visitId]);
+
+  // Leaving by any route (browser back, closing a tab inside the SPA) frees the seat.
+  useEffect(() => {
+    return () => {
+      const current = visitRef.current;
+      if (!current) return;
+      visitRef.current = null;
+      void leaveRoom(current).catch(() => undefined);
+    };
+  }, []);
 
   useEffect(() => {
     if (!visitId || !slug) return;
@@ -163,7 +184,9 @@ export function Room() {
         { event: "INSERT", schema: "public", table: "messages", filter: `room_id=eq.${roomId}` },
         () => void refresh(),
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (!cancelled) setLive(status === "SUBSCRIBED");
+      });
     return () => {
       cancelled = true;
       window.clearInterval(poll);
@@ -182,7 +205,9 @@ export function Room() {
   if (!profile) return <Navigate to="/name" replace />;
 
   async function goLobby() {
-    if (visitId) await leaveRoom(visitId).catch(() => undefined);
+    const current = visitRef.current;
+    visitRef.current = null;
+    if (current) await leaveRoom(current).catch(() => undefined);
     navigate("/lobby");
   }
 
@@ -275,26 +300,54 @@ export function Room() {
 
   async function onBlock() {
     if (!selected) return;
-    await blockUser(selected.user_id);
+    if (!navigator.onLine) {
+      setDialogError("You’re offline. Nothing was blocked yet. Try again when you’re back.");
+      return;
+    }
+    setDialogError("");
+    try {
+      await blockUser(selected.user_id);
+    } catch {
+      setDialogError("That didn’t go through. Try again, or use Help if you need support now.");
+      return;
+    }
     setNotice("You won’t see each other here.");
     setSelected(null);
     if (roomId) {
-      setMessages(await loadMessages(roomId));
-      setPeople(await loadPresence(roomId));
+      try {
+        const [nextMessages, nextPeople] = await Promise.all([
+          loadMessages(roomId),
+          loadPresence(roomId),
+        ]);
+        setMessages(nextMessages);
+        setPeople(nextPeople);
+      } catch {
+        // The next refresh tick will bring the list up to date.
+      }
     }
   }
 
   async function onReport(event: FormEvent) {
     event.preventDefault();
     if (!selected || !category) return;
+    if (!navigator.onLine) {
+      setDialogError("You’re offline. The report was not sent. Your note is still here.");
+      return;
+    }
+    setDialogError("");
     const latest = [...messages].reverse().find((message) => message.user_id === selected.user_id);
-    await reportUser({
-      reportedId: selected.user_id,
-      category,
-      details: reportNote,
-      messageId: latest?.id ?? null,
-      roomId,
-    });
+    try {
+      await reportUser({
+        reportedId: selected.user_id,
+        category,
+        details: reportNote,
+        messageId: latest?.id ?? null,
+        roomId,
+      });
+    } catch {
+      setDialogError("The report didn’t send. Your note is still here. Try again, or use Help if you need support now.");
+      return;
+    }
     setNotice("Thanks. A person on the team will look at this. If you need support now, use Help.");
     setSelected(null);
     setCategory("");
@@ -329,20 +382,24 @@ export function Room() {
       </header>
       <div className="mt-4 overflow-hidden rounded-2xl border border-line">
         {visitId ? (
-          <PlaceSpace
-            slug={slug}
-            people={people}
-            selfId={profile.id}
-            selfAvatar={profile.avatar_key}
-          />
+          <Suspense fallback={<PlaceArt slug={slug} />}>
+            <PlaceSpace
+              key={slug}
+              slug={slug}
+              people={people}
+              selfId={profile.id}
+              selfAvatar={profile.avatar_key}
+            />
+          </Suspense>
         ) : (
           <PlaceArt slug={slug} />
         )}
       </div>
       {visitId ? (
         <p className="mt-2 text-sm text-soft">
-          Arrow keys or WASD move you. The view stays over your shoulder. Other people are seated
-          from the live list. Walking is only on your screen, and scores are not shown here.
+          Arrow keys, WASD, or the direction buttons move you. Release to stop. Who is here is listed
+          below, including when the room view is hidden. Walking stays on your screen and does not
+          change anyone’s score.
         </p>
       ) : null}
       <button
@@ -383,7 +440,10 @@ export function Room() {
                   <button
                     type="button"
                     className="flex w-16 flex-col items-center text-center text-xs"
-                    onClick={() => setSelected(person)}
+                    onClick={() => {
+                      setDialogError("");
+                      setSelected(person);
+                    }}
                   >
                     <Avatar name={person.avatar_key} label={person.pseudonym} />
                     {person.pseudonym}
@@ -401,6 +461,11 @@ export function Room() {
           {feedError ? (
             <p className="mt-4 text-danger" role="alert">
               Could not refresh this place ({feedError}).
+            </p>
+          ) : null}
+          {!live ? (
+            <p className="mt-4 text-soft" role="status">
+              Live updates are paused. This place still checks for new messages every few seconds.
             </p>
           ) : null}
           <ol className="mt-4 space-y-3" aria-live="polite">
@@ -521,6 +586,11 @@ export function Room() {
                 </button>
               </form>
             ) : null}
+            {dialogError ? (
+              <p className="mt-4 text-danger" role="alert">
+                {dialogError}
+              </p>
+            ) : null}
             <div className="mt-4 flex gap-2">
               <button
                 type="button"
@@ -560,7 +630,14 @@ export function Room() {
                 Send report
               </button>
             </form>
-            <button type="button" className="mt-3 underline" onClick={() => setSelected(null)}>
+            <button
+              type="button"
+              className="mt-3 underline"
+              onClick={() => {
+                setDialogError("");
+                setSelected(null);
+              }}
+            >
               Close
             </button>
           </div>
