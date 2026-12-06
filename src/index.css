@@ -33,6 +33,25 @@ body {
   min-height: 100vh;
 }
 
+.haven-page {
+  background: radial-gradient(ellipse at 82% 0, #e9eee2 0, transparent 34rem), var(--color-paper);
+}
+
+.eyebrow {
+  color: var(--color-study);
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.entry-card {
+  background: var(--color-raised);
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+}
+
 button,
 a,
 input,

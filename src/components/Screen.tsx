@@ -9,8 +9,21 @@ export function Screen({
   liftHelp?: boolean;
 }) {
   return (
-    <div className="min-h-screen bg-paper text-ink">
-      <div className="mx-auto w-full max-w-[720px] px-4 py-6 pb-24">{children}</div>
+    <div className="haven-page min-h-screen text-ink">
+      <div className="mx-auto w-full max-w-[720px] px-4 sm:px-6">
+        <div className="flex items-center justify-between gap-3 border-b border-line py-3">
+          <div className="flex items-center gap-2 font-display text-xl tracking-[0.12em]">
+            <svg aria-hidden="true" viewBox="0 0 32 32" className="size-8 text-study">
+              <rect width="32" height="32" rx="9" fill="currentColor" />
+              <path d="M8 24v-8a8 8 0 0 1 16 0v8M12 24v-8a4 4 0 0 1 8 0v8" fill="none" stroke="#fff4dd" strokeWidth="1.6" />
+              <path d="M6 24.5h20" stroke="#fff4dd" strokeWidth="1.6" />
+            </svg>
+            HAVEN
+          </div>
+          <span className="text-sm text-soft">Peer spaces · Singapore</span>
+        </div>
+        <main className="py-5 pb-24 sm:py-7 sm:pb-24">{children}</main>
+      </div>
       <HelpButton lift={liftHelp} />
     </div>
   );

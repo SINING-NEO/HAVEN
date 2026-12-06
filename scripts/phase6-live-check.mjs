@@ -85,6 +85,14 @@ async function account(key) {
 }
 
 const results = [];
+let savedGardenWindows = "[]";
+
+function restoreGardenWindows() {
+  if (!savedGardenWindows || savedGardenWindows === "[]") return;
+  sql(
+    `insert into public.room_windows select * from json_populate_recordset(null::public.room_windows, $j$${savedGardenWindows}$j$);`,
+  );
+}
 function record(id, scenario, ok, detail) {
   results.push({ id, scenario, status: ok ? "VERIFIED" : "FAILED", detail });
   console.log(`${ok ? "VERIFIED" : "FAILED  "} ${id} ${scenario}${detail ? ` — ${detail}` : ""}`);
@@ -169,6 +177,12 @@ async function main() {
   const { data: openB } = await b.client.from("room_visits").select("id").eq("user_id", b.uid).is("left_at", null);
   record("L5", "Joining twice (refresh / second tab) leaves one open visit", openB?.length === 1, `open visits: ${openB?.length}`);
 
+  // Garden is a closed room for this check. A dev database may schedule it, so
+  // its windows are removed here and restored exactly in the finally block.
+  savedGardenWindows = sql(
+    "select coalesce(json_agg(w), '[]'::json) from public.room_windows w join public.rooms r on r.id = w.room_id where r.slug = 'garden';",
+  );
+  sql("delete from public.room_windows where room_id = (select id from public.rooms where slug = 'garden');");
   const garden = await rpc(a, "join_room", { p_slug: "garden", p_listening_badge: false });
   record("L6", "A closed room rejects a direct join_room call", garden.error === "outside_window", garden.error);
 
@@ -293,6 +307,7 @@ try {
   results.push({ id: "run", status: "FAILED", detail: error.message });
 } finally {
   cleanup();
+  restoreGardenWindows();
 }
 const failed = results.filter((r) => r.status !== "VERIFIED").length;
 console.log(`\n${results.length - failed} verified, ${failed} failed`);

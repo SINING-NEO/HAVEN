@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { useHelp } from "../components/Help";
-import { PlaceArt } from "../components/PlaceArt";
+import { PlaceStamp } from "../components/PlaceArt";
 import { Screen } from "../components/Screen";
 import {
   keepPreference,
@@ -47,19 +47,20 @@ export function Cafe() {
   const [error, setError] = useState("");
   const [paused, setPaused] = useState("");
   const [talk, setTalk] = useState(false);
-  const [openSlugs, setOpenSlugs] = useState<string[]>([]);
+  const [openSuggestion, setOpenSuggestion] = useState<string | null>(null);
 
   // Only suggest a place that is open right now. A closed place is a dead end.
   useEffect(() => {
+    setOpenSuggestion(null);
     if (!suggest || !profile?.id) return;
     let active = true;
     loadLobby()
       .then((rooms) => {
-        if (active) setOpenSlugs(rooms.filter((room) => room.is_open).map((room) => room.slug));
+        if (active && rooms.some((room) => room.slug === suggest && room.is_open)) {
+          setOpenSuggestion(suggest);
+        }
       })
-      .catch(() => {
-        if (active) setOpenSlugs([]);
-      });
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -144,25 +145,23 @@ export function Cafe() {
   }
 
   async function saveChoice(keep: boolean) {
-    if (!sessionId || !pendingChip) return;
+    if (!profile || !sessionId || !pendingChip) return;
     setError("");
-    const wantsListen =
-      pendingChip === "support" &&
-      (listen ||
-        document.querySelector<HTMLInputElement>('input[name="haven-listen"]')?.checked === true);
+    const wantsListen = pendingChip === "support" && listen;
+    const suggestionKey = `haven-suggestion:${profile.id}`;
+    const badgeKey = `haven-listen:${profile.id}`;
     try {
       const saved = await keepPreference(sessionId, pendingChip, keep);
-      if (saved.suggest_slug) {
-        sessionStorage.setItem("haven-suggestion", saved.suggest_slug);
-        setSuggest(saved.suggest_slug);
+      if (keep && saved.suggest_slug) {
+        sessionStorage.setItem(suggestionKey, saved.suggest_slug);
       } else {
-        sessionStorage.removeItem("haven-suggestion");
-        setSuggest(null);
+        sessionStorage.removeItem(suggestionKey);
       }
+      setSuggest(saved.suggest_slug ?? null);
       if (keep && wantsListen) {
-        sessionStorage.setItem("haven-listen", "1");
-      } else if (keep) {
-        sessionStorage.removeItem("haven-listen");
+        sessionStorage.setItem(badgeKey, "1");
+      } else {
+        sessionStorage.removeItem(badgeKey);
       }
       setPendingChip(null);
     } catch (caught) {
@@ -173,7 +172,6 @@ export function Cafe() {
   function startAgain() {
     setLoading(true);
     setError("");
-    setPaused("");
     setPendingChip(null);
     startBarista()
       .then((started) => {
@@ -200,16 +198,58 @@ export function Cafe() {
   }
   if (!configured || !session) return <Navigate to="/enter" replace />;
   if (!profile) return <Navigate to="/name" replace />;
-  if (profile.cafe_opened_at && !talk) {
-    return (
-      <Screen>
-        <p className="text-sm font-semibold text-cafe">Cafe</p>
-        <h1 className="mt-1 font-display text-4xl">Hi {profile.pseudonym}.</h1>
-        <p className="mt-2 text-soft">You can talk with the host, or go straight to places.</p>
-        <div className="mt-6 grid gap-3">
+
+  const hostOpen = !profile.cafe_opened_at || talk;
+  const peerNotice = paused || (
+    profile.status === "cohort_review"
+      ? "Peer places are paused on this account while someone checks your age group. You can still use Help."
+      : profile.status !== "active" && profile.status !== "points_frozen"
+        ? "Peer places are paused on this account. You can still use Help."
+        : ""
+  );
+  const suggestedPlace = suggest && suggest === openSuggestion ? PLACES[suggest] : null;
+
+  return (
+    <Screen liftHelp={hostOpen}>
+      <header className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-soft">The Cafe</p>
+          <h1 className="mt-1 break-words font-display text-4xl">Hi {profile.pseudonym}.</h1>
+        </div>
+        <div className="size-16 shrink-0">
+          <PlaceStamp slug="cafe" />
+        </div>
+      </header>
+      <ConnectionBanner context="The host and live places need a connection. Help is still available." />
+      <section aria-labelledby="peer-places" className="mt-5 rounded-2xl border border-line bg-raised p-4 sm:flex sm:items-center sm:justify-between sm:gap-4">
+        <div>
+          <h2 id="peer-places" className="text-lg font-semibold">Peer places</h2>
+          {peerNotice ? (
+            <p className="mt-1 text-soft" role="status">{peerNotice}</p>
+          ) : (
+            <p className="mt-1 text-soft">See what’s open for ages {ageLabel(profile.age_band)}. You can listen or chat.</p>
+          )}
+        </div>
+        {peerNotice ? (
+          <Link to="/settings" className="mt-2 inline-flex min-h-11 shrink-0 items-center underline sm:mt-0">
+            Account settings
+          </Link>
+        ) : (
+          <Link to="/lobby" className="mt-3 inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-ink px-4 py-2 font-semibold text-paper sm:mt-0">
+            Browse places
+          </Link>
+        )}
+      </section>
+      <section aria-labelledby="cafe-host" className="mt-6 border-t border-line pt-4">
+        <div className="flex items-baseline gap-2">
+          <h2 id="cafe-host" className="text-lg font-semibold">Cafe host</h2>
+          <span className="rounded-full bg-cafe/10 px-2 py-0.5 text-xs font-semibold text-soft">Optional</span>
+        </div>
+        <p className="mt-1 text-soft">The host is automated. Other members don’t see your replies here.</p>
+        {!hostOpen ? (
           <button
             type="button"
-            className="min-h-11 rounded-xl border border-line bg-raised px-4 py-3 font-semibold"
+            className="mt-3 min-h-11 rounded-xl border border-line bg-raised px-4 py-2 font-semibold"
             onClick={() => {
               setLoading(true);
               setTalk(true);
@@ -217,148 +257,118 @@ export function Cafe() {
           >
             Talk with the host
           </button>
-          <Link
-            to="/lobby"
-            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-raised px-4 py-3 font-semibold"
-          >
-            Go to places
-          </Link>
-        </div>
-      </Screen>
-    );
-  }
-
-  return (
-    <Screen liftHelp>
-      <p className="text-sm font-semibold text-cafe">Cafe</p>
-      <h1 className="mt-1 font-display text-4xl">Hi {profile.pseudonym}.</h1>
-      <p className="mt-2 text-soft">Your age group is {ageLabel(profile.age_band)}.</p>
-      <ConnectionBanner context="The host needs a connection. Places and Help stay available." />
-      <div className="mt-4 overflow-hidden rounded-2xl border border-line">
-        <PlaceArt slug="cafe" />
-      </div>
-      {loading ? <p className="mt-4">Loading…</p> : null}
-      {error && error !== "offline" ? (
-        <p className="mt-4 text-danger" role="alert">
-          The host could not reply ({error}). You can still pick a place or open Help.
-        </p>
-      ) : null}
-      {error === "offline" ? (
-        <p className="mt-4 text-danger" role="alert">
-          You’re offline. Your draft is still here.
-        </p>
-      ) : null}
-      {paused ? (
-        <p className="mt-4 rounded-xl bg-help/10 px-3 py-3" role="status">
-          {paused}
-        </p>
-      ) : null}
-      <ol className="mt-4 space-y-3" aria-live="polite">
-        {lines.map((line) => (
-          <li
-            key={line.id}
-            className={`max-w-[85%] rounded-2xl px-3 py-2 ${
-              line.role === "member" ? "ml-auto bg-ink text-paper" : "bg-raised"
-            }`}
-          >
-            <span className="block text-xs opacity-80">{line.role === "member" ? "You" : "Host"}</span>
-            {line.body}
-          </li>
-        ))}
-      </ol>
-      {!loading && lines.length === 0 ? (
-        <p className="mt-4 text-soft">The host has not spoken yet. You can go to places anyway.</p>
-      ) : null}
-      {replying ? <p className="mt-3 text-soft">Host is replying</p> : null}
-      {sessionId ? (
-      <div className="mt-4 flex flex-wrap gap-2">
-        {CHIPS.map((chip) => (
-          <button
-            key={chip.id}
-            type="button"
-            disabled={replying}
-            className="min-h-11 rounded-xl border border-line bg-paper px-3 py-2 disabled:opacity-60"
-            onClick={() => void turn("", chip.id)}
-          >
-            {chip.label}
-          </button>
-        ))}
-      </div>
-      ) : null}
-      {pendingChip ? (
-        <div className="mt-4 rounded-2xl border border-line bg-raised p-4">
-          <p>Should I keep this choice for this visit? Other people will not see it.</p>
-          {pendingChip === "support" ? (
-            <label className="mt-3 flex items-start gap-2">
-              <input
-                name="haven-listen"
-                type="checkbox"
-                checked={listen}
-                onChange={(event) => setListen(event.target.checked)}
-              />
-              <span>Happy to listen, for this visit only. It is not a score.</span>
-            </label>
-          ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="min-h-11 rounded-xl bg-ink px-4 py-2 text-paper"
-              onClick={() => void saveChoice(true)}
-            >
-              Keep it for this visit
-            </button>
-            <button
-              type="button"
-              className="min-h-11 rounded-xl border border-line px-4 py-2"
-              onClick={() => void saveChoice(false)}
-            >
-              Don’t save it
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {sessionId ? (
-      <form className="mt-4" onSubmit={onSend}>
-        <label className="block">
-          <span className="sr-only">Message the host</span>
-          <textarea
-            value={draft}
-            maxLength={600}
-            rows={3}
-            onChange={(event) => setDraft(event.target.value)}
-            className="w-full rounded-xl border border-line bg-raised px-3 py-3"
-          />
-        </label>
-        <button type="submit" className="mt-2 min-h-11 rounded-xl bg-ink px-4 py-2 font-semibold text-paper">
-          Send
-        </button>
-      </form>
-      ) : null}
-      {!loading && !sessionId ? (
-        <button
-          type="button"
-          className="mt-4 min-h-11 rounded-xl border border-line bg-raised px-4 py-2"
-          onClick={startAgain}
-        >
-          Talk to the host again
-        </button>
-      ) : null}
-      <div className="mt-6 flex flex-wrap gap-3">
-        {suggest && PLACES[suggest] && openSlugs.includes(suggest) ? (
-          <Link
-            to={`/room/${suggest}`}
-            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-raised px-5 py-3"
-          >
-            {PLACES[suggest]} is one option
-          </Link>
-        ) : null}
-        <Link
-          to="/lobby"
-          className="inline-flex min-h-11 items-center justify-center rounded-xl bg-ink px-5 py-3 font-semibold text-paper"
-        >
-          Go to places
-        </Link>
-      </div>
+        ) : (
+          <>
+            {loading ? <p className="mt-3 text-soft" role="status">Opening the host conversation…</p> : null}
+            {error ? (
+              <p className="mt-3 text-danger" role="alert">
+                {error === "offline" ? "You’re offline. Your draft is still here." : "The host couldn’t reply. Try again in a moment."}
+              </p>
+            ) : null}
+            <ol className="mt-3 space-y-2" aria-label="Host conversation" aria-live="polite">
+              {lines.map((line) => (
+                <li
+                  key={line.id}
+                  className={`w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 ${
+                    line.role === "member" ? "ml-auto bg-ink text-paper" : "border border-line bg-raised"
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">{line.role === "member" ? "You" : "Cafe host"}</span>
+                  {line.body}
+                </li>
+              ))}
+            </ol>
+            {replying ? <p className="mt-3 text-sm text-soft" role="status">The host is replying…</p> : null}
+            {sessionId ? (
+              <fieldset className="mt-4">
+                <legend className="text-sm font-semibold">Choose a reply or write your own</legend>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {CHIPS.map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      disabled={replying}
+                      className="min-h-11 rounded-xl border border-line bg-raised px-3 py-2 text-sm disabled:opacity-60"
+                      onClick={() => void turn("", chip.id)}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+            {pendingChip ? (
+              <div className="mt-4 rounded-2xl border border-line bg-raised p-4">
+                <p>Should I keep this choice for this visit? Other people will not see it.</p>
+                {pendingChip === "support" ? (
+                  <label className="mt-3 flex items-start gap-2">
+                    <input
+                      name="haven-listen"
+                      type="checkbox"
+                      checked={listen}
+                      onChange={(event) => setListen(event.target.checked)}
+                    />
+                    <span>Happy to listen, for this visit only. It is not a score.</span>
+                  </label>
+                ) : null}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="min-h-11 rounded-xl bg-ink px-4 py-2 text-paper"
+                    onClick={() => void saveChoice(true)}
+                  >
+                    Keep it for this visit
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-11 rounded-xl border border-line px-4 py-2"
+                    onClick={() => void saveChoice(false)}
+                  >
+                    Don’t save it
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {sessionId ? (
+              <form className="mt-4" onSubmit={onSend}>
+                <label className="block">
+                  <span className="text-sm font-semibold">Message the host</span>
+                  <textarea
+                    value={draft}
+                    maxLength={600}
+                    rows={2}
+                    placeholder="Write to the Cafe host…"
+                    onChange={(event) => setDraft(event.target.value)}
+                    className="mt-1 block w-full rounded-xl border border-line bg-raised px-3 py-2"
+                  />
+                </label>
+                <button type="submit" disabled={replying || !draft.trim()} className="mt-2 min-h-11 rounded-xl bg-ink px-4 py-2 font-semibold text-paper disabled:opacity-50">
+                  Send
+                </button>
+              </form>
+            ) : null}
+            {!loading && !sessionId ? (
+              <button
+                type="button"
+                className="mt-3 min-h-11 rounded-xl border border-line bg-raised px-4 py-2"
+                onClick={startAgain}
+              >
+                {error ? "Try the host again" : "Talk to the host again"}
+              </button>
+            ) : null}
+            {!peerNotice && (suggestedPlace || lines.length > 1) ? (
+              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-2">
+                {suggestedPlace ? (
+                  <Link to={`/room/${suggest}`} className="inline-flex min-h-11 items-center rounded-xl border border-line bg-raised px-3 py-2">
+                    {suggestedPlace} is one option
+                  </Link>
+                ) : null}
+                <Link to="/lobby" className="inline-flex min-h-11 items-center underline">See all places</Link>
+              </div>
+            ) : null}
+          </>
+        )}
+      </section>
     </Screen>
   );
 }

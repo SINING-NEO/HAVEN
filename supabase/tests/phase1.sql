@@ -38,6 +38,9 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', ada, 'role', 'authenticated')::text, true);
   perform public.complete_onboarding('P1Ada', 'harbor', 'y18_25', consents);
 
+  -- Garden must be closed for this check. A dev database may have a Garden
+  -- window; the runner rolls this delete back.
+  delete from public.room_windows where room_id = (select id from public.rooms where slug = 'garden');
   select is_open, next_opens into opened, opens
   from public.lobby_rooms()
   where slug = 'garden';

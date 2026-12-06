@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 
@@ -46,10 +46,12 @@ export function Human({
   color,
   pose,
   motion,
+  calm = false,
 }: {
   color: string;
   pose: "stand" | "sit";
   motion?: RefObject<Motion>;
+  calm?: boolean;
 }) {
   const hip = useRef<Group>(null);
   const legL = useRef<Group>(null);
@@ -65,28 +67,18 @@ export function Human({
   const phase = useRef(0);
   const shirt = color;
   const trousers = useMemo(() => cloth(color, 28, 0.55), [color]);
-  const [calm, setCalm] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onChange = () => setCalm(media.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-
   useFrame((_, delta) => {
     const step = Math.min(delta, 0.05);
     const moving = pose === "stand" && motion?.current.moving === true && !calm;
-    if (!calm) phase.current += step * (moving ? 7.2 : 1.4);
-    const swing = moving ? Math.sin(phase.current) : Math.sin(phase.current) * 0.06;
+    if (moving) phase.current += step * 7.2;
+    const swing = moving ? Math.sin(phase.current) : 0;
     const lift = moving ? Math.max(0, -swing) : 0;
 
     if (hip.current) {
       hip.current.position.y = 0.78 + (moving ? Math.abs(Math.cos(phase.current)) * 0.03 : 0);
       hip.current.rotation.y = moving ? swing * 0.05 : 0;
     }
-    if (calm && pose === "stand") {
+    if (!moving && pose === "stand") {
       if (legL.current) legL.current.rotation.set(0, 0, 0);
       if (legR.current) legR.current.rotation.set(0, 0, 0);
       if (kneeL.current) kneeL.current.rotation.set(0, 0, 0);
@@ -128,12 +120,12 @@ export function Human({
     }
     if (elbowL.current) elbowL.current.rotation.x = 0.2 + Math.abs(swing) * 0.2;
     if (elbowR.current) elbowR.current.rotation.x = 0.2 + Math.abs(swing) * 0.2;
-    if (spine.current) spine.current.rotation.x = moving ? 0.06 : Math.sin(phase.current) * 0.02;
-    if (head.current) head.current.rotation.y = calm ? 0 : Math.sin(phase.current * 0.35) * 0.12;
+    if (spine.current) spine.current.rotation.x = 0.06;
+    if (head.current) head.current.rotation.y = swing * 0.035;
   });
 
   return (
-    <group position={[0, pose === "sit" ? 0.42 : 0, 0]}>
+    <group position={[0, pose === "sit" ? -0.23 : 0, 0]}>
       <group ref={hip} position={[0, 0.78, 0]}>
         <mesh position={[0, 0.02, 0]} castShadow>
           <sphereGeometry args={[0.09, 16, 12]} />
