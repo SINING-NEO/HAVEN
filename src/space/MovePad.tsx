@@ -21,7 +21,7 @@ export function MovePad({ stick }: { stick: RefObject<Stick> }) {
   }
 
   function onPointerDown(event: PointerEvent<HTMLButtonElement>, x: number, z: number) {
-    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     hold(x, z);
   }
 
