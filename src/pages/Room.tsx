@@ -67,7 +67,7 @@ const OFFLINE_SEND = "You’re offline. This message stays in the box.";
 export function Room() {
   const { slug = "" } = useParams();
   const navigate = useNavigate();
-  const { setOpen: openHelp } = useHelp();
+  const { open: helpOpen, setOpen: openHelp } = useHelp();
   const { ready, profileReady, configured, session, profile } = useSession();
   const [roomId, setRoomId] = useState<string | null>(null);
   const [roomName, setRoomName] = useState("");
@@ -84,8 +84,10 @@ export function Room() {
   const [category, setCategory] = useState<ReportCategory | "">("");
   const [reportNote, setReportNote] = useState("");
   const [normsOpen, setNormsOpen] = useState(false);
+  const [viewOpen, setViewOpen] = useState(true);
   const [candidates, setCandidates] = useState<string[]>([]);
   const [feedError, setFeedError] = useState("");
+  const [loadedRoomId, setLoadedRoomId] = useState<string | null>(null);
   const [ackKind, setAckKind] = useState<AckKind | "">("");
   const [ackNote, setAckNote] = useState("");
   const [ackError, setAckError] = useState("");
@@ -165,13 +167,14 @@ export function Room() {
         setRoomName(data.name);
         setPurpose(data.purpose);
         try {
-          const listening = sessionStorage.getItem("haven-listen") === "1";
+          const badgeKey = `haven-listen:${profile.id}`;
+          const listening = sessionStorage.getItem(badgeKey) === "1";
           const joined = await joinRoom(slug, listening);
           if (cancelled) {
             await leaveRoom(joined.visit_id);
             return;
           }
-          if (listening) sessionStorage.removeItem("haven-listen");
+          if (listening) sessionStorage.removeItem(badgeKey);
           badgeRef.current = listening;
           setVisitId(joined.visit_id);
         } catch (caught) {
@@ -236,6 +239,7 @@ export function Room() {
           setMessages(nextMessages);
           setPeople(nextPeople);
           setCandidates((nextCandidates ?? []).map((person) => person.user_id));
+          setLoadedRoomId(roomId);
           setFeedError("");
         }
       } catch (caught) {
@@ -438,21 +442,22 @@ export function Room() {
 
   const joinCopy: Record<string, string> = {
     outside_window: "This place is closed right now.",
-    cohort_closed: "Rooms for ages 15–17 are not open yet. You can go back to the Cafe.",
+    cohort_closed: "Rooms for ages 15–17 are not open yet.",
     full: "This place is full.",
     room_closed: "This place is closed.",
     not_active: "Peer places are paused on this account. You can still use Help.",
   };
+  const feedReady = loadedRoomId !== null && loadedRoomId === roomId;
 
   return (
     <Screen liftHelp>
       <header className="flex items-start justify-between gap-3">
         <div>
-          <button type="button" className="text-sm underline" onClick={() => void goLobby()}>
+          <button type="button" className="min-h-11 text-sm font-semibold text-soft underline" onClick={() => void goLobby()}>
             Places
           </button>
           <h1 className="font-display text-4xl">{roomName || "Place"}</h1>
-          <p className="text-soft">{purpose}</p>
+          <p className="mt-1 text-soft">{purpose}</p>
         </div>
         <button
           type="button"
@@ -462,35 +467,16 @@ export function Room() {
           Leave
         </button>
       </header>
-      <div className="mt-4 overflow-hidden rounded-2xl border border-line">
+      <div className="flex flex-wrap items-center gap-x-4">
         {visitId ? (
-          <Suspense fallback={<PlaceArt slug={slug} />}>
-            <PlaceSpace
-              key={slug}
-              slug={slug}
-              people={people}
-              selfId={profile.id}
-              selfAvatar={profile.avatar_key}
-            />
-          </Suspense>
-        ) : (
-          <PlaceArt slug={slug} />
-        )}
+          <a href="#room-conversation" className="inline-flex min-h-11 items-center text-sm font-semibold underline">
+            Jump to conversation
+          </a>
+        ) : null}
+        <button type="button" className="min-h-11 text-sm text-soft underline" onClick={() => setNormsOpen(true)}>
+          How we treat each other
+        </button>
       </div>
-      {visitId ? (
-        <p className="mt-2 text-sm text-soft">
-          Arrow keys, WASD, or the direction buttons move you. Release to stop. Who is here is listed
-          below, including when the room view is hidden. Walking stays on your screen and does not
-          change anyone’s score.
-        </p>
-      ) : null}
-      <button
-        type="button"
-        className="mt-3 text-sm underline"
-        onClick={() => setNormsOpen(true)}
-      >
-        How we treat each other
-      </button>
       <ConnectionBanner context="Messages may not send until you are back." />
       {paused ? (
         <p className="mt-4 rounded-xl bg-help/10 px-3 py-3" role="status">
@@ -500,14 +486,53 @@ export function Room() {
       {joinError ? (
         <p className="mt-4 rounded-xl bg-warn/10 px-3 py-3" role="status">
           {joinCopy[joinError] ?? "You can’t enter this place right now."}{" "}
-          <Link className="underline" to="/lobby">
-            Back to places
+          <Link className="underline" to={joinError === "cohort_closed" ? "/cafe" : "/lobby"}>
+            {joinError === "cohort_closed" ? "Back to the Cafe" : "Back to places"}
           </Link>
         </p>
       ) : null}
-      {visitId ? (
+      {!visitId ? (
+        <div className="mt-3 overflow-hidden rounded-2xl border border-line">
+          <PlaceArt slug={slug} />
+          {!joinError && !paused ? <p className="bg-raised px-3 py-2 text-sm text-soft" role="status">Entering this place…</p> : null}
+        </div>
+      ) : (
         <>
-          <ul className="mt-4 flex gap-3 overflow-x-auto" aria-label="People here">
+          <div className="mt-2 rounded-2xl border border-line bg-raised">
+            <div className="flex items-center justify-between gap-3 px-3">
+              <h2 className="text-lg font-semibold">Room view</h2>
+              <button
+                type="button"
+                aria-expanded={viewOpen}
+                aria-controls="room-view"
+                className="min-h-11 text-sm font-semibold underline"
+                onClick={() => setViewOpen((open) => !open)}
+              >
+                {viewOpen ? "Hide room view" : "Show room view"}
+              </button>
+            </div>
+            <div id="room-view" hidden={!viewOpen}>
+              {viewOpen ? (
+                <>
+                  <Suspense fallback={<PlaceArt slug={slug} />}>
+                    <PlaceSpace
+                      key={slug}
+                      slug={slug}
+                      people={people}
+                      selfId={profile.id}
+                      selfAvatar={profile.avatar_key}
+                      paused={helpOpen || normsOpen || selected !== null}
+                    />
+                  </Suspense>
+                  <p className="border-t border-line px-3 py-2 text-sm text-soft">
+                    Move with the arrow keys, WASD, or the direction buttons. Release to stop. Walking is only visible to you.
+                  </p>
+                </>
+              ) : null}
+            </div>
+          </div>
+          <h2 id="room-people" className="mt-5 text-lg font-semibold">People here</h2>
+          <ul className="mt-2 flex gap-3 overflow-x-auto" aria-labelledby="room-people">
             {people.map((person) => (
               <li key={person.visit_id}>
                 {person.user_id === profile.id ? (
@@ -521,13 +546,14 @@ export function Room() {
                 ) : (
                   <button
                     type="button"
-                    className="flex w-16 flex-col items-center text-center text-xs"
+                    aria-haspopup="dialog"
+                    className="flex w-20 flex-col items-center break-words rounded-xl px-1 text-center text-sm underline"
                     onClick={() => {
                       setDialogError("");
                       setSelected(person);
                     }}
                   >
-                    <Avatar name={person.avatar_key} label={person.pseudonym} />
+                    <Avatar name={person.avatar_key} />
                     {person.pseudonym}
                     {person.listening_badge ? (
                       <span className="mt-1 text-soft">Happy to listen</span>
@@ -537,8 +563,11 @@ export function Room() {
               </li>
             ))}
           </ul>
-          {people.every((person) => person.user_id === profile.id) ? (
-            <p className="mt-4 text-soft">No one else is here yet. You can wait, try another place, or leave.</p>
+          {!feedReady && !feedError ? (
+            <p className="mt-2 text-sm text-soft" role="status">Loading people and messages…</p>
+          ) : null}
+          {feedReady && !feedError && people.every((person) => person.user_id === profile.id) ? (
+            <p className="mt-2 text-sm text-soft">No one else is here yet. You can wait, try another place, or leave.</p>
           ) : null}
           {feedError ? (
             <p className="mt-4 text-danger" role="alert">
@@ -550,42 +579,45 @@ export function Room() {
               Live updates are paused. This place still checks for new messages every few seconds.
             </p>
           ) : null}
-          <ol className="mt-4 space-y-3" aria-live="polite">
+          <h2 id="room-conversation" tabIndex={-1} className="mt-5 border-t border-line pt-4 text-lg font-semibold">Peer conversation</h2>
+          <ol className="mt-3 space-y-2" aria-labelledby="room-conversation" aria-live="polite">
             {messages.map((message) => (
               <li
                 key={message.id}
-                className={`max-w-[85%] rounded-2xl px-3 py-2 ${
-                  message.user_id === profile.id ? "ml-auto bg-ink text-paper" : "bg-raised"
+                className={`w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 ${
+                  message.user_id === profile.id ? "ml-auto bg-ink text-paper" : "border border-line bg-raised"
                 }`}
               >
-                <span className="block text-xs opacity-80">
+                <span className="block text-xs font-semibold">
                   {message.user_id === profile.id ? "You" : message.pseudonym}
                 </span>
                 {message.body}
               </li>
             ))}
           </ol>
-          {messages.length === 0 ? (
-            <p className="mt-4 text-soft">No messages yet. You can say hello, or just listen.</p>
+          {feedReady && !feedError && messages.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-line px-3 py-3 text-sm text-soft">No messages yet. You can say hello, or just listen.</p>
           ) : null}
           {notice ? (
             <p className="mt-3" role="status">
               {notice}
             </p>
           ) : null}
-          <form className="sticky bottom-0 mt-4 bg-paper pt-2" onSubmit={onSend}>
+          <form className="sticky bottom-0 mt-3 bg-paper py-2" onSubmit={onSend}>
             <label className="block">
-              <span className="sr-only">Message</span>
+              <span className="text-sm font-semibold">Message</span>
               <textarea
                 value={draft}
                 maxLength={600}
-                rows={3}
+                rows={2}
+                placeholder="Write to people in this place…"
+                aria-describedby={draft.length >= 480 ? "message-length" : undefined}
                 onChange={(event) => setDraft(event.target.value)}
-                className="w-full rounded-xl border border-line bg-raised px-3 py-3"
+                className="mt-1 block w-full rounded-xl border border-line bg-raised px-3 py-2"
               />
             </label>
             {draft.length >= 480 ? (
-              <p className="text-sm text-soft">{draft.length} / 600</p>
+              <p id="message-length" className="text-sm text-soft">{draft.length} / 600</p>
             ) : null}
             {sendError ? (
               <p className="text-danger" role="alert">
@@ -594,17 +626,18 @@ export function Room() {
             ) : null}
             <button
               type="submit"
-              className="mt-2 min-h-11 rounded-xl bg-ink px-4 py-2 font-semibold text-paper"
+              disabled={!draft.trim()}
+              className="mt-2 min-h-11 rounded-xl bg-ink px-4 py-2 font-semibold text-paper disabled:opacity-50"
             >
               Send
             </button>
           </form>
         </>
-      ) : null}
+      )}
       {normsOpen ? (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-raised p-5" role="dialog" aria-modal="true">
-            <h2 className="font-display text-2xl">How we treat each other</h2>
+          <div className="w-full max-w-lg rounded-2xl bg-raised p-5" role="dialog" aria-modal="true" aria-labelledby="norms-title">
+            <h2 id="norms-title" className="font-display text-2xl">How we treat each other</h2>
             <ul className="mt-3 list-disc space-y-2 pl-5">
               {NORMS.map((line) => (
                 <li key={line}>{line}</li>
@@ -626,8 +659,8 @@ export function Room() {
       ) : null}
       {selected ? (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-raised p-5" role="dialog" aria-modal="true">
-            <h2 className="font-display text-2xl">{selected.pseudonym}</h2>
+          <div className="w-full max-w-lg rounded-2xl bg-raised p-5" role="dialog" aria-modal="true" aria-labelledby="person-title">
+            <h2 id="person-title" className="font-display text-2xl">{selected.pseudonym}</h2>
             {candidates.includes(selected.user_id) ? (
               <form className="mt-4 space-y-3" onSubmit={onAcknowledge}>
                 <p>You can thank them for how they showed up.</p>

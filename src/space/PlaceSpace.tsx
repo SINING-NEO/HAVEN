@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Html } from "@react-three/drei";
-import { Vector3, type Group } from "three";
+import { OrthographicCamera, Vector3, type Group } from "three";
 import { avatarTones } from "../components/Avatar";
 import { PlaceArt } from "../components/PlaceArt";
 import type { Presence } from "../lib/types";
 import { Human, type Motion } from "./Human";
 import { MovePad, type Stick } from "./MovePad";
 import { webglAvailable } from "./webgl";
+import { furnitureFootprints, walk } from "./walking";
 
 type Seat = [number, number];
 
@@ -20,6 +20,7 @@ const SEATS: Seat[] = [
   [-2.2, 1.15],
   [2.2, 1.15],
   [0, 1.85],
+  [-2.7, -1.35],
 ];
 
 const ROOM: Record<string, { wall: string; floor: string; trim: string; sky: string }> = {
@@ -72,15 +73,9 @@ function Shell({ slug }: { slug: string }) {
       {open ? null : (
         <>
           <Block position={[0, 1.45, -4.05]} size={[8.3, 2.9, 0.12]} color={room.wall} />
-          <Block position={[-4.05, 1.45, 0]} size={[0.12, 2.9, 8.3]} color={room.wall} />
-          <Block position={[4.05, 1.45, 0]} size={[0.12, 2.9, 8.3]} color={room.wall} />
-          <Block position={[-2.35, 1.45, 4.05]} size={[3.5, 2.9, 0.12]} color={room.wall} />
-          <Block position={[2.35, 1.45, 4.05]} size={[3.5, 2.9, 0.12]} color={room.wall} />
+          <Block position={[-4.05, 0.32, 0]} size={[0.12, 0.64, 8.3]} color={room.wall} />
+          <Block position={[4.05, 0.32, 0]} size={[0.12, 0.64, 8.3]} color={room.wall} />
           <Block position={[0, 0.08, -3.95]} size={[8.1, 0.12, 0.06]} color={room.trim} />
-          <mesh position={[0, 2.85, 0]}>
-            <boxGeometry args={[8.2, 0.06, 8.2]} />
-            <meshStandardMaterial color="#F6F1E8" roughness={1} />
-          </mesh>
           <Block position={[-1.15, 1.7, -3.98]} size={[0.06, 1.25, 0.08]} color={room.trim} />
           <Block position={[1.15, 1.7, -3.98]} size={[0.06, 1.25, 0.08]} color={room.trim} />
           <Block position={[0, 2.28, -3.98]} size={[2.3, 0.06, 0.08]} color={room.trim} />
@@ -101,10 +96,10 @@ function LoungeSet() {
         <circleGeometry args={[2.15, 40]} />
         <meshStandardMaterial color="#8E97AE" roughness={1} />
       </mesh>
-      <Block position={[-1.7, 0.32, -0.15]} size={[0.7, 0.32, 1.3]} color="#FFFCF7" />
-      <Block position={[-1.7, 0.62, -0.55]} size={[0.7, 0.42, 0.16]} color="#5C6B8A" />
-      <Block position={[1.7, 0.32, -0.15]} size={[0.7, 0.32, 1.3]} color="#FFFCF7" />
-      <Block position={[1.7, 0.62, 0.25]} size={[0.7, 0.42, 0.16]} color="#5C6B8A" />
+      <Block position={[-1.7, 0.24, -0.15]} size={[0.7, 0.48, 1.3]} color="#FFFCF7" />
+      <Block position={[-2.02, 0.58, -0.15]} size={[0.16, 0.52, 1.3]} color="#5C6B8A" />
+      <Block position={[1.7, 0.24, -0.15]} size={[0.7, 0.48, 1.3]} color="#FFFCF7" />
+      <Block position={[2.02, 0.58, -0.15]} size={[0.16, 0.52, 1.3]} color="#5C6B8A" />
       <mesh position={[0, 0.28, 0.15]} castShadow>
         <cylinderGeometry args={[0.55, 0.55, 0.08, 24]} />
         <meshStandardMaterial color="#8A6232" roughness={0.55} />
@@ -234,30 +229,27 @@ function Furnishings({ slug }: { slug: string }) {
   return <LoungeSet />;
 }
 
-function NameTag({ name, listening }: { name: string; listening: boolean }) {
-  return (
-    <Html position={[0, 1.85, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}>
-      <span
-        style={{
-          display: "block",
-          whiteSpace: "nowrap",
-          borderRadius: 999,
-          background: "rgba(255,252,247,0.92)",
-          color: "#1F1A17",
-          padding: "2px 8px",
-          font: "600 13px 'Source Sans 3', sans-serif",
-        }}
-      >
-        {name}
-        {listening ? " · Happy to listen" : ""}
-      </span>
-    </Html>
-  );
-}
-
-function typingTarget(target: EventTarget | null) {
-  const tag = (target as HTMLElement | null)?.tagName;
-  return tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT";
+function RoomCamera({ onFrameSeats }: { onFrameSeats: (anchors: Seat[]) => void }) {
+  const { camera, size, invalidate } = useThree();
+  useLayoutEffect(() => {
+    if (!(camera instanceof OrthographicCamera)) return;
+    camera.left = -size.width / 2;
+    camera.right = size.width / 2;
+    camera.top = size.height / 2;
+    camera.bottom = -size.height / 2;
+    camera.zoom = Math.min(size.width / 9.7, size.height / 8.4);
+    camera.lookAt(0, 1.05, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    // Both seats and camera are stationary. Project tags only when the view is
+    // framed, and keep all their DOM in the same React tree as the controls.
+    onFrameSeats(SEATS.map(([x, z]) => {
+      const p = new Vector3(x, 1.57, z).project(camera);
+      return [(p.x + 1) * 50, (1 - p.y) * 50];
+    }));
+    invalidate();
+  }, [camera, size.width, size.height, invalidate, onFrameSeats]);
+  return null;
 }
 
 function GlGuard({ onLost }: { onLost: () => void }) {
@@ -274,30 +266,43 @@ function GlGuard({ onLost }: { onLost: () => void }) {
   return null;
 }
 
-function Player({ color, stick, calm }: { color: string; stick: RefObject<Stick>; calm: boolean }) {
+const WALK_KEYS = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"]);
+
+function Player({ color, stick, calm, furniture, paused }: {
+  color: string; stick: RefObject<Stick>; calm: boolean; furniture: RefObject<Group | null>; paused: boolean;
+}) {
   const body = useRef<Group>(null);
   const keys = useRef<Record<string, boolean>>({});
   const motion = useRef<Motion>({ moving: false });
   const yaw = useRef(Math.PI);
-  const camYaw = useRef(Math.PI);
-  const { camera } = useThree();
-  const desired = useMemo(() => new Vector3(), []);
-  const look = useMemo(() => new Vector3(), []);
+  const invalidate = useThree((s) => s.invalidate);
+  const solids = useRef<ReturnType<typeof furnitureFootprints>>([]);
+  useLayoutEffect(() => {
+    if (furniture.current) solids.current = furnitureFootprints(furniture.current);
+  }, [furniture]);
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      if (typingTarget(event.target)) return;
       const key = event.key.toLowerCase();
+      if (paused || !WALK_KEYS.has(key) || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const el = event.target instanceof Element ? event.target : null;
+      if (!el?.closest("[data-move-pad]") && el?.closest("input, textarea, select, [contenteditable], button, a")) return;
       if (key.startsWith("arrow")) event.preventDefault();
+      if (keys.current[key]) return;
       keys.current[key] = true;
+      invalidate();
     };
     const up = (event: KeyboardEvent) => {
-      keys.current[event.key.toLowerCase()] = false;
+      const key = event.key.toLowerCase();
+      if (!keys.current[key]) return;
+      delete keys.current[key];
+      invalidate();
     };
     const stop = () => {
       keys.current = {};
       stick.current.x = 0;
       stick.current.z = 0;
+      invalidate();
     };
     const onHide = () => {
       if (document.hidden) stop();
@@ -305,7 +310,7 @@ function Player({ color, stick, calm }: { color: string; stick: RefObject<Stick>
     const onFocus = (event: FocusEvent) => {
       const el = event.target as HTMLElement | null;
       if (el?.closest?.("[data-move-pad]")) return;
-      if (typingTarget(event.target) || el?.closest?.("button, a, textarea, input, select")) stop();
+      if (el?.closest?.("button, a, textarea, input, select, [contenteditable]")) stop();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -320,11 +325,13 @@ function Player({ color, stick, calm }: { color: string; stick: RefObject<Stick>
       document.removeEventListener("visibilitychange", onHide);
       document.removeEventListener("focusin", onFocus);
     };
-  }, [stick]);
+  }, [stick, paused, invalidate]);
 
   useFrame((_, delta) => {
     const rig = body.current;
     if (!rig) return;
+    motion.current.moving = false;
+    if (paused || document.hidden) return;
     const step = Math.min(delta, 0.05);
     const pressed = keys.current;
     let x = stick.current.x;
@@ -333,47 +340,19 @@ function Player({ color, stick, calm }: { color: string; stick: RefObject<Stick>
     if (pressed.arrowdown || pressed.s) z += 1;
     if (pressed.arrowleft || pressed.a) x -= 1;
     if (pressed.arrowright || pressed.d) x += 1;
-    const moving = x !== 0 || z !== 0;
-    motion.current.moving = false;
-    if (moving) {
-      const length = Math.hypot(x, z);
-      const speed = step * 1.7;
-      const nextX = Math.min(3.15, Math.max(-3.15, rig.position.x + (x / length) * speed));
-      const nextZ = Math.min(3.15, Math.max(-3.15, rig.position.z + (z / length) * speed));
-      const clear = Math.hypot(nextX, nextZ) > 1.05;
-      const moved =
-        clear && (Math.abs(nextX - rig.position.x) > 0.001 || Math.abs(nextZ - rig.position.z) > 0.001);
-      if (clear) {
-        rig.position.x = nextX;
-        rig.position.z = nextZ;
-      }
-      motion.current.moving = moved;
-      yaw.current = dampAngle(yaw.current, Math.atan2(x / length, z / length), calm ? 0 : 10, step);
-      if (calm) yaw.current = Math.atan2(x / length, z / length);
-    }
+    if (!x && !z) return;
+    const next = walk(rig.position.x, rig.position.z, x, z, step, solids.current);
+    motion.current.moving = next.x !== rig.position.x || next.z !== rig.position.z;
+    rig.position.set(next.x, 0, next.z);
+    const heading = Math.atan2(x, z);
+    yaw.current = calm ? heading : dampAngle(yaw.current, heading, 12, step);
     rig.rotation.y = yaw.current;
-    camYaw.current = calm ? yaw.current : dampAngle(camYaw.current, yaw.current, 5, step);
-    const behind = 2.15;
-    desired.set(
-      rig.position.x - Math.sin(camYaw.current) * behind,
-      1.55,
-      rig.position.z - Math.cos(camYaw.current) * behind,
-    );
-    desired.x = Math.min(3.35, Math.max(-3.35, desired.x));
-    desired.z = Math.min(3.35, Math.max(-3.35, desired.z));
-    if (calm) camera.position.copy(desired);
-    else camera.position.lerp(desired, 1 - Math.exp(-7 * step));
-    look.set(
-      rig.position.x + Math.sin(camYaw.current) * 1.1,
-      1.25,
-      rig.position.z + Math.cos(camYaw.current) * 1.1,
-    );
-    camera.lookAt(look);
-  });
+    if (motion.current.moving) invalidate();
+  }, -1); // Update the rig before Human reads its walking pose for this frame.
 
   return (
-    <group ref={body} position={[0, 0, 2.05]}>
-      <Human color={color} pose="stand" motion={motion} />
+    <group ref={body} position={[0, 0, 2.9]} rotation={[0, Math.PI, 0]}>
+      <Human color={color} pose="stand" motion={motion} calm={calm} />
     </group>
   );
 }
@@ -394,7 +373,6 @@ function Seated({ person, seat }: { person: Presence; seat: Seat }) {
   return (
     <group position={[seat[0], 0, seat[1]]} rotation={[0, facing, 0]}>
       <Human color={tone(person.avatar_key)} pose="sit" />
-      <NameTag name={person.pseudonym} listening={person.listening_badge} />
     </group>
   );
 }
@@ -404,15 +382,20 @@ export function PlaceSpace({
   people,
   selfId,
   selfAvatar,
+  paused = false,
 }: {
   slug: string;
   people: Presence[];
   selfId: string;
   selfAvatar: string;
+  paused?: boolean;
 }) {
   const room = ROOM[slug] ?? ROOM.lounge;
   const others = people.filter((person) => person.user_id !== selfId).slice(0, SEATS.length);
+  const [anchors, setAnchors] = useState<Seat[]>([]);
   const stick = useRef<Stick>({ x: 0, z: 0 });
+  const furniture = useRef<Group>(null);
+  const requestFrame = useRef<() => void>(() => {});
   const [calm, setCalm] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -426,28 +409,39 @@ export function PlaceSpace({
   const loseGl = useCallback(() => setFlat(true), []);
   if (flat) return <FlatRoom slug={slug} />;
   return (
-    <div className="relative">
-      <div className="h-[34vh] min-h-36 w-full max-h-96" aria-hidden="true">
+    <div>
+      <div className="relative isolate h-[34vh] min-h-36 w-full max-h-96 overflow-hidden" aria-hidden="true">
         <Canvas
-          camera={{ position: [0, 1.55, 3.3], fov: 42 }}
+          orthographic
+          camera={{ position: [0, 7.5, 8.6], near: 0.1, far: 40 }}
+          frameloop="demand"
+          onCreated={({ invalidate }) => { requestFrame.current = invalidate; }}
           dpr={calm ? 1 : [1, 1.5]}
           gl={{ antialias: !calm, powerPreference: "low-power" }}
         >
           <GlGuard onLost={loseGl} />
+          <RoomCamera onFrameSeats={setAnchors} />
           <color attach="background" args={[room.sky]} />
-          {slug === "campfire" ? <fog attach="fog" args={["#1B2430", 5, 12]} /> : null}
-          <hemisphereLight args={["#F6F1E8", room.floor, 0.7]} />
-          <directionalLight position={[3, 6, 2]} intensity={slug === "campfire" ? 0.35 : 1.05} />
+          {slug === "campfire" ? <fog attach="fog" args={["#1B2430", 12, 22]} /> : null}
+          <hemisphereLight args={["#FFF6E8", room.floor, slug === "campfire" ? 0.95 : 1.65]} />
+          <directionalLight position={[-3, 6, 4]} intensity={slug === "campfire" ? 0.55 : 1.6} />
           <Shell slug={slug} />
-          <Furnishings slug={slug} />
-          <Player color={tone(selfAvatar)} stick={stick} calm={calm} />
+          <group ref={furniture}><Furnishings slug={slug} /></group>
+          <Player color={tone(selfAvatar)} stick={stick} calm={calm} furniture={furniture} paused={paused} />
           {others.map((person, index) => (
             <Seated key={person.visit_id} person={person} seat={SEATS[index]} />
           ))}
         </Canvas>
+        {others.map((person, i) => anchors[i] && (
+          <span key={person.visit_id}
+            className="pointer-events-none absolute max-w-[32%] -translate-x-1/2 -translate-y-full truncate rounded-full bg-raised/95 px-2 text-xs font-semibold text-ink"
+            style={{ left: `${anchors[i][0]}%`, top: `${anchors[i][1]}%` }}>
+            {person.pseudonym}{person.listening_badge ? " · Happy to listen" : ""}
+          </span>
+        ))}
       </div>
-      <div className="absolute left-2 top-2 z-10 max-w-[70%]">
-        <MovePad stick={stick} />
+      <div className="border-t border-line bg-paper p-1.5">
+        <MovePad stick={stick} onChange={() => requestFrame.current()} disabled={paused} />
       </div>
     </div>
   );

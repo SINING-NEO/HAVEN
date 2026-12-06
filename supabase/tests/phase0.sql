@@ -51,6 +51,7 @@ declare
     jsonb_build_object('document_key', 'safety_review', 'document_version', 'test')
   );
   garden uuid;
+  garden_window uuid;
   lounge uuid;
   visit_a uuid;
   visit_b uuid;
@@ -94,7 +95,8 @@ begin
   select id into lounge from public.rooms where slug = 'lounge';
 
   insert into public.room_windows (room_id, starts_at, ends_at)
-  values (garden, now() - interval '1 hour', now() + interval '1 hour');
+  values (garden, now() - interval '1 hour', now() + interval '1 hour')
+  returning id into garden_window;
   update public.app_flags set value = 'true'::jsonb where key = 'y15_17_rooms_open';
 
   perform set_config('request.jwt.claim.sub', adult_a::text, true);
@@ -117,6 +119,9 @@ begin
     raise exception 'older cohort cannot see its own message';
   end if;
 
+  -- The Cafe may be open on a dev database. This check needs it closed; the
+  -- runner rolls the change back, so the dev window comes back afterwards.
+  delete from public.room_windows where room_id = (select id from public.rooms where slug = 'cafe');
   begin
     perform set_config('request.jwt.claim.sub', adult_a::text, true);
     perform public.join_room('cafe', false);
@@ -167,7 +172,7 @@ begin
   delete from public.messages where user_id in (adult_a, adult_b, youth);
   delete from public.room_visits where user_id in (adult_a, adult_b, youth);
   delete from public.staff_roles where user_id in (adult_a, adult_b, youth);
-  delete from public.room_windows where room_id = garden;
+  delete from public.room_windows where id = garden_window;
   update public.app_flags set value = 'false'::jsonb where key = 'y15_17_rooms_open';
   delete from auth.users where id in (adult_a, adult_b, youth);
 end $$;

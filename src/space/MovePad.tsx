@@ -9,15 +9,18 @@ const STEPS: { label: string; x: number; z: number }[] = [
   { label: "Walk right", x: 1, z: 0 },
 ];
 
-export function MovePad({ stick }: { stick: RefObject<Stick> }) {
+export function MovePad({ stick, onChange, disabled = false }: {
+  stick: RefObject<Stick>; onChange?: () => void; disabled?: boolean;
+}) {
   function hold(x: number, z: number) {
+    if (stick.current.x === x && stick.current.z === z) return;
     stick.current.x = x;
     stick.current.z = z;
+    onChange?.();
   }
 
   function release() {
-    stick.current.x = 0;
-    stick.current.z = 0;
+    hold(0, 0);
   }
 
   function onPointerDown(event: PointerEvent<HTMLButtonElement>, x: number, z: number) {
@@ -27,7 +30,7 @@ export function MovePad({ stick }: { stick: RefObject<Stick> }) {
 
   return (
     <div
-      className="mt-2 flex flex-wrap gap-2 touch-none"
+      className="grid grid-cols-4 gap-1 touch-none"
       data-move-pad=""
       role="group"
       aria-label="Walk in the room. Release to stop. This does not change anyone’s score."
@@ -36,7 +39,8 @@ export function MovePad({ stick }: { stick: RefObject<Stick> }) {
         <button
           key={step.label}
           type="button"
-          className="min-h-11 min-w-11 rounded-xl border border-line bg-raised px-3 py-2 text-sm font-semibold"
+          disabled={disabled}
+          className="min-h-11 min-w-11 rounded-xl border border-line bg-raised px-1 py-2 text-sm font-semibold active:bg-paper"
           aria-label={step.label}
           onPointerDown={(event) => onPointerDown(event, step.x, step.z)}
           onPointerUp={release}
@@ -53,7 +57,8 @@ export function MovePad({ stick }: { stick: RefObject<Stick> }) {
           }}
           onBlur={release}
         >
-          {step.label.replace("Walk ", "")}
+          <span aria-hidden="true">{step.z < 0 ? "↑" : step.z > 0 ? "↓" : step.x < 0 ? "←" : "→"} </span>
+          {step.label.slice(5, 6).toUpperCase() + step.label.slice(6)}
         </button>
       ))}
     </div>

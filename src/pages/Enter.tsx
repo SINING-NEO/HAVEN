@@ -1,6 +1,8 @@
 import { FormEvent, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Screen, PrimaryButton } from "../components/Screen";
+import { EntrySteps } from "../components/EntrySteps";
+import { useHelp } from "../components/Help";
 import { supabase } from "../lib/supabase";
 import { useSession } from "../lib/session";
 import { CONSENT_VERSION, type AgeBand } from "../lib/types";
@@ -37,6 +39,7 @@ const BOXES = [
 
 export function Enter() {
   const navigate = useNavigate();
+  const { setOpen } = useHelp();
   const { configured, ready, profileReady, session, profile } = useSession();
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
@@ -95,10 +98,10 @@ export function Enter() {
 
   function continueOnboarding(event: FormEvent) {
     event.preventDefault();
-    if (!ageBand) return;
+    if (!ageBand || !session) return;
     if (!BOXES.every((box) => checked[box.key])) return;
     sessionStorage.setItem(
-      "haven-onboarding",
+      `haven-onboarding:${session.user.id}`,
       JSON.stringify({ ageBand, version: CONSENT_VERSION }),
     );
     navigate("/name");
@@ -106,16 +109,15 @@ export function Enter() {
 
   return (
     <Screen>
-      <h1 className="font-display text-4xl">Come in</h1>
+      <EntrySteps current={session ? 2 : 1} />
+      <h1 className="font-display text-4xl">{session ? "Before you join" : "Sign in to HAVEN"}</h1>
       {!configured ? (
         <p className="mt-4 text-soft">
-          This app needs <code>VITE_SUPABASE_URL</code> and{" "}
-          <code>VITE_SUPABASE_ANON_KEY</code> in <code>.env</code>. Do not put a
-          service-role key in the browser.
+          Sign-in isn’t available on this site right now. You can still open Help without an account.
         </p>
       ) : null}
       {configured && !session ? (
-        <form className="mt-6 space-y-4" onSubmit={sendLink}>
+        <form className="entry-card mt-5 space-y-4" onSubmit={sendLink}>
           <p>
             {localSignIn()
               ? "On this computer, no email is sent. The address is only your sign-in name, and it stays hidden from other people here."
@@ -143,12 +145,12 @@ export function Enter() {
             </p>
           ) : null}
           <PrimaryButton type="submit" disabled={pending || !configured}>
-            {localSignIn() ? "Continue" : "Email me a link"}
+            {pending ? (localSignIn() ? "Signing in…" : "Sending link…") : localSignIn() ? "Continue" : sent ? "Send another link" : "Email me a link"}
           </PrimaryButton>
         </form>
       ) : null}
       {session && !profile ? (
-        <form className="mt-6 space-y-5" onSubmit={continueOnboarding}>
+        <form className="entry-card mt-5 space-y-5" onSubmit={continueOnboarding}>
           <fieldset>
             <legend className="font-semibold">Your age group</legend>
             <p className="mt-1 text-sm text-soft">
@@ -186,10 +188,11 @@ export function Enter() {
             </p>
           ) : null}
           <p className="text-sm text-soft">
-            Under 15 and 26 or older can use the help lines on this site, and
-            cannot join peer rooms.
+            Under 15 or 26 and older? Peer rooms aren’t available, but you can{" "}
+            <button type="button" className="min-h-11 font-semibold text-help underline" onClick={() => setOpen(true)}>open Help</button>.
           </p>
-          <div className="space-y-3">
+          <fieldset className="space-y-3">
+            <legend className="font-semibold">What to know before entering</legend>
             {BOXES.map((box) => (
               <label key={box.key} className="flex gap-3 rounded-xl border border-line bg-raised p-3">
                 <input
@@ -206,12 +209,12 @@ export function Enter() {
                 <span>{box.label}</span>
               </label>
             ))}
-          </div>
+          </fieldset>
           <PrimaryButton
             type="submit"
             disabled={!ageBand || !BOXES.every((box) => checked[box.key])}
           >
-            Continue
+            Continue to name &amp; avatar
           </PrimaryButton>
         </form>
       ) : null}

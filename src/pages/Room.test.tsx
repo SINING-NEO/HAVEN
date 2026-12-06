@@ -57,7 +57,7 @@ vi.mock("../lib/supabase", () => {
 });
 
 vi.mock("../space/PlaceSpace", () => ({
-  PlaceSpace: () => <div>room view</div>,
+  PlaceSpace: ({ paused }: { paused: boolean }) => <div data-paused={paused}>room view</div>,
 }));
 
 const PEOPLE: Presence[] = [
@@ -118,6 +118,72 @@ describe("Room", () => {
     expect(screen.getByRole("button", { name: "Leave" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: /Rook/ })).toBeTruthy();
     expect(screen.getByText("Happy to listen")).toBeTruthy();
+  });
+
+  it("unmounts and restores only the view, keeping the same visit, people, conversation and draft", async () => {
+    api.loadMessages.mockResolvedValue([{ id: "m1", user_id: "rook", pseudonym: "Rook", body: "Good evening." }]);
+    await enter();
+    const scene = await screen.findByText("room view");
+    const toggle = screen.getByRole("button", { name: "Hide room view", expanded: true });
+    const panel = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    const conversation = screen.getByRole("heading", { name: "Peer conversation" });
+    expect(screen.getByRole("link", { name: "Jump to conversation" }).getAttribute("href")).toBe(`#${conversation.id}`);
+    expect(panel.contains(scene)).toBe(true);
+    type("A quiet hello.");
+    toggle.focus();
+    fireEvent.click(toggle);
+
+    expect(screen.getByRole("button", { name: "Show room view", expanded: false })).toBe(document.activeElement);
+    expect(panel.hidden).toBe(true);
+    expect(scene.isConnected).toBe(false);
+    expect(screen.queryByText(/direction buttons/)).toBeNull();
+    expect(screen.getByRole("list", { name: "People here" }).textContent).toContain("Rook");
+    expect(screen.getByRole("list", { name: "Peer conversation" }).textContent).toContain("Good evening.");
+    fireEvent.click(screen.getByRole("button", { name: "Help and support lines" }));
+    expect(screen.getByRole("dialog", { name: "Talk to someone now" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Leave" })).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Hide room view", expanded: true })).toBe(toggle);
+    expect(await screen.findByText("room view")).not.toBe(scene);
+    expect(screen.getByText(/direction buttons/)).toBeTruthy();
+    expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("A quiet hello.");
+    expect(api.joinRoom).toHaveBeenCalledTimes(1);
+    expect(api.leaveRoom).not.toHaveBeenCalled();
+  });
+
+  it("keeps scene movement paused for Help, norms and person details", async () => {
+    await enter();
+    const scene = await screen.findByText("room view");
+    for (const name of ["Help and support lines", "How we treat each other", /Rook/]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(scene.dataset.paused).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(scene.dataset.paused).toBe("false");
+    }
+  });
+
+  it("does not describe an empty place before the first feed arrives", async () => {
+    let providePeople!: (people: Presence[]) => void;
+    api.loadPresence.mockReturnValue(new Promise<Presence[]>((resolve) => { providePeople = resolve; }));
+    await enter();
+    expect(screen.getByText(/Loading people and messages/)).toBeTruthy();
+    expect(screen.queryByText(/No one else is here/)).toBeNull();
+    expect(screen.queryByText(/No messages yet/)).toBeNull();
+    await act(async () => providePeople([PEOPLE[0]]));
+    expect(screen.getByText(/No one else is here/)).toBeTruthy();
+    expect(screen.getByText(/No messages yet/)).toBeTruthy();
+  });
+
+  it("shows the cohort closure with a route back to the Cafe, not a room or composer", async () => {
+    api.joinRoom.mockRejectedValue(new Error("cohort_closed"));
+    renderRoom();
+    expect(await screen.findByText(/Rooms for ages 15–17 are not open yet/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Back to the Cafe" }).getAttribute("href")).toBe("/cafe");
+    expect(screen.queryByRole("button", { name: /room view/i })).toBeNull();
+    expect(screen.queryByLabelText("Message")).toBeNull();
+    expect(screen.getByRole("button", { name: "Help and support lines" })).toBeTruthy();
   });
 
   it("keeps the draft and does not claim success when a send fails", async () => {

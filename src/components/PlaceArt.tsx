@@ -58,3 +58,43 @@ export function PlaceArt({ slug }: { slug: string }) {
     </svg>
   );
 }
+
+// Draw at the size of a lobby thumbnail: shrinking or cropping the panoramic
+// room art loses the ends of the sofa, bench, and desk on a phone.
+const stamps: Record<string, [string, ReactNode]> = {
+  cafe: ["#f3e2cf", <>
+    <path d="M37 24h4a6 6 0 0 1 0 12h-4" fill="none" stroke="#925937" strokeWidth="3" />
+    <path d="M15 22h23v10a11.5 11.5 0 0 1-23 0Z" fill="#b87953" />
+    <path d="M12 46h36M23 18q-3-3 0-7m7 7q-3-3 0-7" fill="none" stroke="#925937" strokeWidth="2" />
+  </>],
+  garden: ["#e2ecdc", <>
+    <circle cx="42" cy="21" r="10" fill="#8dab8a" /><path d="M42 25v15" stroke="#49705b" strokeWidth="2" />
+    <rect x="11" y="28" width="31" height="6" rx="2" fill="#64866b" /><rect x="9" y="36" width="35" height="4" rx="2" fill="#446955" />
+    <path d="M14 39v7m25-7v7" stroke="#685345" strokeWidth="3" />
+  </>],
+  lounge: ["#e6e6ee", <>
+    <rect x="12" y="22" width="36" height="17" rx="6" fill="#818ca7" />
+    <path d="M9 29q4-3 7 0l2 5h24l2-5q3-3 7 0v12H9Z" fill="#536483" />
+    <path d="M14 41v4m32-4v4" stroke="#715741" strokeWidth="3" />
+    <rect x="17" y="25" width="8" height="7" rx="2" fill="#f3e3d0" transform="rotate(-8 21 29)" />
+  </>],
+  study: ["#dde9e3", <>
+    <path d="M9 34h42v5H9Z" fill="#59766c" /><path d="M14 39v8m32-8v8" stroke="#79593e" strokeWidth="3" />
+    <path d="M14 21q9-2 15 3 6-5 15-3v11q-9-1-15 3-6-4-15-3Z" fill="#fff9e9" stroke="#658275" strokeWidth="1.6" />
+    <path d="M29 24v10" stroke="#658275" strokeWidth="1.4" />
+  </>],
+  campfire: ["#f5e3d5", <>
+    <path d="M31 10q3 10 8 15 9 10 1 16-8 7-18 0-8-7 0-17l2 7q7-7 7-21Z" fill="#b76041" />
+    <path d="M32 26q0 5 4 9 3 6-4 8-7-2-5-7Z" fill="#f3bb70" />
+    <path d="m18 44 24 6m-23 0 23-7" stroke="#6e5346" strokeWidth="4" />
+  </>],
+};
+
+export function PlaceStamp({ slug }: { slug: string }) {
+  const [paper, motif] = stamps[slug] ?? stamps.cafe;
+  return (
+    <svg aria-hidden="true" viewBox="0 0 60 60" className="block h-full w-full" strokeLinecap="round" strokeLinejoin="round">
+      <rect width="60" height="60" rx="12" fill={paper} />{motif}
+    </svg>
+  );
+}

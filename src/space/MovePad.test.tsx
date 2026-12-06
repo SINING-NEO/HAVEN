@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MovePad, type Stick } from "./MovePad";
 
 function setup() {
@@ -50,5 +50,18 @@ describe("MovePad", () => {
     const group = screen.getByRole("group");
     expect(group.getAttribute("aria-label")).toMatch(/Release to stop/);
     expect(group.className).toMatch(/touch-none/);
+  });
+
+  it("wakes the demand renderer on a direction change, including release", () => {
+    const onChange = vi.fn();
+    const stick = { current: { x: 0, z: 0 } };
+    render(<MovePad stick={stick} onChange={onChange} />);
+    const right = screen.getByRole("button", { name: "Walk right" });
+    fireEvent.keyDown(right, { key: "Enter" });
+    fireEvent.keyDown(right, { key: "Enter", repeat: true });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    fireEvent.keyUp(right, { key: "Enter" });
+    fireEvent.blur(right);
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
