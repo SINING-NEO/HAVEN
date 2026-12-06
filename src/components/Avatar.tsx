@@ -1,4 +1,4 @@
-const tones: Record<string, string> = {
+export const avatarTones: Record<string, string> = {
   harbor: "#5C6B8A",
   kettle: "#C4784A",
   moss: "#3F6B58",
@@ -10,7 +10,7 @@ const tones: Record<string, string> = {
 };
 
 export function Avatar({ name, label }: { name: string; label?: string }) {
-  const tone = tones[name] ?? "#5C534C";
+  const tone = avatarTones[name] ?? "#5C534C";
   return (
     <svg
       viewBox="0 0 64 64"

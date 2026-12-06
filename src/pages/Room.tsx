@@ -4,6 +4,7 @@ import { Avatar } from "../components/Avatar";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { useHelp } from "../components/Help";
 import { PlaceArt } from "../components/PlaceArt";
+import { PlaceSpace } from "../space/PlaceSpace";
 import { Screen } from "../components/Screen";
 import {
   acknowledge,
@@ -327,8 +328,23 @@ export function Room() {
         </button>
       </header>
       <div className="mt-4 overflow-hidden rounded-2xl border border-line">
-        <PlaceArt slug={slug} />
+        {visitId ? (
+          <PlaceSpace
+            slug={slug}
+            people={people}
+            selfId={profile.id}
+            selfAvatar={profile.avatar_key}
+          />
+        ) : (
+          <PlaceArt slug={slug} />
+        )}
       </div>
+      {visitId ? (
+        <p className="mt-2 text-sm text-soft">
+          Arrow keys or WASD move you. The view stays over your shoulder. Other people are seated
+          from the live list. Walking is only on your screen, and scores are not shown here.
+        </p>
+      ) : null}
       <button
         type="button"
         className="mt-3 text-sm underline"
