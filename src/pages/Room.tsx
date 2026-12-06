@@ -62,6 +62,8 @@ const REPORTS: { id: ReportCategory; label: string }[] = [
   { id: "other", label: "Something else" },
 ];
 
+const OFFLINE_SEND = "You’re offline. This message stays in the box.";
+
 export function Room() {
   const { slug = "" } = useParams();
   const navigate = useNavigate();
@@ -90,20 +92,54 @@ export function Room() {
   const [dialogError, setDialogError] = useState("");
   const [live, setLive] = useState(true);
   const visitRef = useRef<string | null>(null);
+  const badgeRef = useRef(false);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     visitRef.current = visitId;
   }, [visitId]);
 
   // Leaving by any route (browser back, closing a tab inside the SPA) frees the seat.
+  // The server still expires seats on its own after 45 seconds without a heartbeat.
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       const current = visitRef.current;
       if (!current) return;
       visitRef.current = null;
       void leaveRoom(current).catch(() => undefined);
     };
   }, []);
+
+  useEffect(() => {
+    const clear = () => setSendError((current) => (current === OFFLINE_SEND ? "" : current));
+    window.addEventListener("online", clear);
+    return () => window.removeEventListener("online", clear);
+  }, []);
+
+  const PAUSED = "Peer places are paused on this account. You can still use Help.";
+
+  // The server closed this seat (another tab, a long sleep, or a stale-seat sweep).
+  // join_room closes any other open visit, so this never creates a second seat.
+  async function rejoin(): Promise<boolean> {
+    try {
+      const joined = await joinRoom(slug, badgeRef.current);
+      if (!mountedRef.current) {
+        await leaveRoom(joined.visit_id).catch(() => undefined);
+        return false;
+      }
+      setVisitId(joined.visit_id);
+      return true;
+    } catch (caught) {
+      if (!mountedRef.current) return false;
+      const code = errorCode(caught);
+      setVisitId(null);
+      if (code === "not_active") setPaused(PAUSED);
+      else setJoinError(code);
+      return false;
+    }
+  }
 
   useEffect(() => {
     if (!visitId || !slug) return;
@@ -136,6 +172,7 @@ export function Room() {
             return;
           }
           if (listening) sessionStorage.removeItem("haven-listen");
+          badgeRef.current = listening;
           setVisitId(joined.visit_id);
         } catch (caught) {
           if (!cancelled) setJoinError(errorCode(caught));
@@ -148,10 +185,39 @@ export function Room() {
 
   useEffect(() => {
     if (!visitId) return;
-    const beat = window.setInterval(() => {
-      void heartbeat(visitId).catch(() => undefined);
-    }, 20000);
-    return () => window.clearInterval(beat);
+    let stopped = false;
+    let busy = false;
+    const beat = async () => {
+      if (busy || !navigator.onLine) return;
+      busy = true;
+      try {
+        await heartbeat(visitId);
+      } catch (caught) {
+        if (stopped) return;
+        const code = errorCode(caught);
+        if (code === "not_active") {
+          setPaused(PAUSED);
+          setVisitId(null);
+        } else if (code === "visit_missing") {
+          await rejoin();
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = window.setInterval(() => void beat(), 20000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void beat();
+    };
+    const onOnline = () => void beat();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
+    };
   }, [visitId]);
 
   useEffect(() => {
@@ -159,6 +225,7 @@ export function Room() {
     const client = supabase;
     let cancelled = false;
     const refresh = async () => {
+      if (!navigator.onLine) return;
       try {
         const [nextMessages, nextPeople, nextCandidates] = await Promise.all([
           loadMessages(roomId),
@@ -177,6 +244,8 @@ export function Room() {
     };
     void refresh();
     const poll = window.setInterval(() => void refresh(), 3000);
+    const onOnline = () => void refresh();
+    window.addEventListener("online", onOnline);
     const channel = client
       .channel(`room-${roomId}`)
       .on(
@@ -190,6 +259,7 @@ export function Room() {
     return () => {
       cancelled = true;
       window.clearInterval(poll);
+      window.removeEventListener("online", onOnline);
       void client.removeChannel(channel);
     };
   }, [roomId, visitId]);
@@ -215,7 +285,7 @@ export function Room() {
     event.preventDefault();
     if (!visitId || !draft.trim()) return;
     if (!navigator.onLine) {
-      setSendError("You’re offline. This message stays in the box.");
+      setSendError(OFFLINE_SEND);
       return;
     }
     setSendError("");
@@ -242,10 +312,22 @@ export function Room() {
       }
     } catch (caught) {
       const code = errorCode(caught);
+      if (code === "not_active") {
+        setPaused(PAUSED);
+        setVisitId(null);
+        return;
+      }
+      if (code === "visit_missing") {
+        const back = await rejoin();
+        if (back) {
+          setSendError("You were reconnected to this place. Your message is still in the box. Send it again when you’re ready.");
+        }
+        return;
+      }
       setSendError(
         code === "rate_limited"
           ? "You can send again in a moment."
-          : "Could not send that.",
+          : "Could not send that. Your message is still in the box.",
       );
     }
   }
@@ -460,7 +542,7 @@ export function Room() {
           ) : null}
           {feedError ? (
             <p className="mt-4 text-danger" role="alert">
-              Could not refresh this place ({feedError}).
+              Could not refresh this place. It keeps trying every few seconds.
             </p>
           ) : null}
           {!live ? (
