@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { HelpLinks } from "../components/Help";
 import { Screen } from "../components/Screen";
-import { WindowSeat } from "../components/WindowSeat";
 
 export function Welcome() {
   return (
@@ -18,8 +17,8 @@ export function Welcome() {
             Continue to sign in <span aria-hidden="true">→</span>
           </Link>
         </div>
-        <div className="order-1 h-32 bg-[#eadfcf] sm:order-2 sm:h-full" aria-hidden="true">
-          <div className="mx-auto h-full max-w-[11rem] sm:max-w-none"><WindowSeat /></div>
+        <div className="order-1 bg-[#eadfcf] p-3 sm:order-2 sm:p-4">
+          <img src="/covers/cafe.svg" alt="" className="cover h-40 w-full sm:h-full sm:min-h-96" />
         </div>
       </section>
       <section className="entry-card mt-5" aria-labelledby="welcome-help">

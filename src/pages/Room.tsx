@@ -1,4 +1,4 @@
-import { FormEvent, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { useCallback, FormEvent, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { Avatar } from "../components/Avatar";
 import { ConnectionBanner } from "../components/ConnectionBanner";
@@ -96,6 +96,34 @@ export function Room() {
   const visitRef = useRef<string | null>(null);
   const badgeRef = useRef(false);
   const mountedRef = useRef(true);
+  const logRef = useRef<HTMLOListElement>(null);
+  const followRef = useRef(true);
+  const lastId = messages[messages.length - 1]?.id;
+  const [expanded, setExpanded] = useState(false);
+  const [chatHidden, setChatHidden] = useState(false);
+  const [peopleShown, setPeopleShown] = useState(false);
+  const [seenId, setSeenId] = useState(lastId);
+  const unread = chatHidden && lastId !== seenId;
+  const expandRef = useRef<HTMLButtonElement>(null);
+  // Keep the newest message in view, unless the reader has scrolled up.
+  useEffect(() => {
+    const log = logRef.current;
+    if (log && followRef.current) log.scrollTop = log.scrollHeight;
+  }, [lastId, expanded, chatHidden]);
+  const closeExpanded = useCallback(() => {
+    setExpanded(false);
+    window.setTimeout(() => expandRef.current?.focus());
+  }, []);
+  useEffect(() => {
+    if (!expanded) return;
+    // Capture phase: an open dialog is still on screen, so Esc closes that first.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector("div.fixed.inset-0")) closeExpanded();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [expanded, closeExpanded]);
+
 
   useEffect(() => {
     visitRef.current = visitId;
@@ -450,8 +478,8 @@ export function Room() {
   const feedReady = loadedRoomId !== null && loadedRoomId === roomId;
 
   return (
-    <Screen liftHelp>
-      <header className="flex items-start justify-between gap-3">
+    <Screen wide>
+      <header className="surface flex items-start justify-between gap-3 border-t-8 p-3" style={{ borderTopColor: `var(--color-${slug})` }}>
         <div>
           <button type="button" className="min-h-11 text-sm font-semibold text-soft underline" onClick={() => void goLobby()}>
             Places
@@ -459,15 +487,8 @@ export function Room() {
           <h1 className="font-display text-4xl">{roomName || "Place"}</h1>
           <p className="mt-1 text-soft">{purpose}</p>
         </div>
-        <button
-          type="button"
-          className="min-h-11 rounded-xl border border-line bg-raised px-3 py-2"
-          onClick={() => void goLobby()}
-        >
-          Leave
-        </button>
       </header>
-      <div className="flex flex-wrap items-center gap-x-4">
+      <div className="surface sticky top-[env(safe-area-inset-top,0px)] z-20 mt-2 flex flex-wrap items-center gap-x-4 px-3 py-1">
         {visitId ? (
           <a href="#room-conversation" className="inline-flex min-h-11 items-center text-sm font-semibold underline">
             Jump to conversation
@@ -475,6 +496,18 @@ export function Room() {
         ) : null}
         <button type="button" className="min-h-11 text-sm text-soft underline" onClick={() => setNormsOpen(true)}>
           How we treat each other
+        </button>
+        {visitId ? (
+          <button ref={expandRef} type="button" className="min-h-11 text-sm font-semibold underline" onClick={() => setExpanded(true)}>
+            Expand room
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="ml-auto min-h-11 rounded-xl border border-line bg-raised px-3 py-2"
+          onClick={() => void goLobby()}
+        >
+          Leave
         </button>
       </div>
       <ConnectionBanner context="Messages may not send until you are back." />
@@ -497,8 +530,20 @@ export function Room() {
           {!joinError && !paused ? <p className="bg-raised px-3 py-2 text-sm text-soft" role="status">Entering this place…</p> : null}
         </div>
       ) : (
-        <>
-          <div className="mt-2 rounded-2xl border border-line bg-raised">
+        <div className={`room-split ${expanded ? "is-expanded" : ""} ${chatHidden ? "chat-hidden" : ""} ${peopleShown ? "people-shown" : ""}`}>
+          {expanded ? (
+            <div className="room-toolbar">
+              <strong className="mr-auto font-display text-xl">{roomName || "Place"}</strong>
+              <button type="button" className="tab" aria-pressed={peopleShown} onClick={() => setPeopleShown(!peopleShown)}>People</button>
+              <button type="button" className="tab" onClick={() => { setSeenId(lastId); setChatHidden(!chatHidden); }}>
+                {chatHidden ? "Show chat" : "Hide chat"}{unread ? " • New" : ""}
+              </button>
+              <button type="button" className="tab" autoFocus onClick={closeExpanded}>Exit expanded view</button>
+              <button type="button" className="tab border border-line" onClick={() => void goLobby()}>Leave</button>
+            </div>
+          ) : null}
+          <div className="room-main min-w-0">
+          <div className="surface room-view mt-3">
             <div className="flex items-center justify-between gap-3 px-3">
               <h2 className="text-lg font-semibold">Room view</h2>
               <button
@@ -531,6 +576,7 @@ export function Room() {
               ) : null}
             </div>
           </div>
+          <div className="room-people">
           <h2 id="room-people" className="mt-5 text-lg font-semibold">People here</h2>
           <ul className="mt-2 flex gap-3 overflow-x-auto" aria-labelledby="room-people">
             {people.map((person) => (
@@ -579,8 +625,14 @@ export function Room() {
               Live updates are paused. This place still checks for new messages every few seconds.
             </p>
           ) : null}
+          </div>
+          </div>
+          <section className="room-chat surface mt-3 min-w-0 p-3">
           <h2 id="room-conversation" tabIndex={-1} className="mt-5 border-t border-line pt-4 text-lg font-semibold">Peer conversation</h2>
-          <ol className="mt-3 space-y-2" aria-labelledby="room-conversation" aria-live="polite">
+          <ol ref={logRef} tabIndex={0} onScroll={(event) => {
+              const log = event.currentTarget;
+              followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+            }} className="mt-3 max-h-[45dvh] space-y-2 overflow-y-auto overscroll-contain p-1" aria-labelledby="room-conversation" aria-live="polite">
             {messages.map((message) => (
               <li
                 key={message.id}
@@ -603,7 +655,7 @@ export function Room() {
               {notice}
             </p>
           ) : null}
-          <form className="sticky bottom-0 mt-3 bg-paper py-2" onSubmit={onSend}>
+          <form className="mt-3 py-2" onSubmit={onSend}>
             <label className="block">
               <span className="text-sm font-semibold">Message</span>
               <textarea
@@ -627,12 +679,13 @@ export function Room() {
             <button
               type="submit"
               disabled={!draft.trim()}
-              className="mt-2 min-h-11 rounded-xl bg-ink px-4 py-2 font-semibold text-paper disabled:opacity-50"
+              className="mt-4 min-h-11 rounded-xl bg-ink px-4 py-2 font-semibold text-paper disabled:opacity-50"
             >
               Send
             </button>
           </form>
-        </>
+          </section>
+        </div>
       )}
       {normsOpen ? (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-4">

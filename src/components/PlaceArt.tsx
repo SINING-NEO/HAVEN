@@ -84,17 +84,42 @@ const stamps: Record<string, [string, ReactNode]> = {
     <path d="M29 24v10" stroke="#658275" strokeWidth="1.4" />
   </>],
   campfire: ["#f5e3d5", <>
-    <path d="M31 10q3 10 8 15 9 10 1 16-8 7-18 0-8-7 0-17l2 7q7-7 7-21Z" fill="#b76041" />
-    <path d="M32 26q0 5 4 9 3 6-4 8-7-2-5-7Z" fill="#f3bb70" />
-    <path d="m18 44 24 6m-23 0 23-7" stroke="#6e5346" strokeWidth="4" />
+    <path d="M23 18q7-14 14 0" fill="none" stroke="#6e5346" strokeWidth="2.5" />
+    <path d="M20 18h20l-3 5H23ZM20 44h20v5H20Z" fill="#6e5346" />
+    <rect x="22" y="23" width="16" height="21" rx="5" fill="#e8a33d" stroke="#6e5346" strokeWidth="2" />
+    <path d="M30 28q7 9 0 12-7-3 0-12Z" fill="#fff0b8" />
   </>],
+};
+
+// Wall and floor details behind each signature object.
+const rooms: Record<string, ReactNode> = {
+  cafe: <path d="M-14 12h22M52 12h22M-10 12V7h6v5M56 12V6h5v6M-8 52V34h12v18" fill="none" stroke="#a97f60" strokeWidth="2" />,
+  garden: <path d="M-10 52V30m80 22V26M-10 36q-10-12 0-18 10 6 0 18M70 32q-11-13 0-20 11 7 0 20" fill="#8dab8a" stroke="#49705b" strokeWidth="2" />,
+  lounge: <path d="M-8 52V20m-7 4 3-10h8l3 10ZM56 10h18v14H56Z" fill="#f3e3d0" stroke="#536483" strokeWidth="2" />,
+  study: <path d="M-16 22h24M-12 22V10m5 12V13m5 9V9M54 8h20v20H54Zm10 0v20" fill="none" stroke="#59766c" strokeWidth="2" />,
+  campfire: <path d="m-12 52 10-26 10 26ZM52 46h24v6H52ZM60 10h1m10 8h1M-8 12h1" fill="#a9785c" stroke="#6e5346" strokeWidth="2" />,
 };
 
 export function PlaceStamp({ slug }: { slug: string }) {
   const [paper, motif] = stamps[slug] ?? stamps.cafe;
   return (
-    <svg aria-hidden="true" viewBox="0 0 60 60" className="block h-full w-full" strokeLinecap="round" strokeLinejoin="round">
-      <rect width="60" height="60" rx="12" fill={paper} />{motif}
+    <svg aria-hidden="true" viewBox="-20 0 100 60" preserveAspectRatio="xMidYMax meet" className="block h-full w-full" style={{ background: paper }} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M-60 50h180v30H-60Z" fill="#d6b797" />
+      {rooms[slug] ?? rooms.cafe}
+      {motif}
+    </svg>
+  );
+}
+
+export function Barista() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 60 60" className="block h-full w-full">
+      <rect width="60" height="60" fill="#f3e2cf" />
+      <path d="M10 60q2-23 20-23t20 23Z" fill="#3e5c57" />
+      <path d="M22 44h16l3 16H19Z" fill="#c4784a" />
+      <circle cx="30" cy="25" r="13" fill="#c99572" />
+      <path d="M16 25q0-18 15-17t13 17q-10-1-16-9-4 7-12 9Z" fill="#3b2a22" />
+      <path d="M25 27h1m8 0h1M26 32q4 3 8 0" fill="none" stroke="#1f1a17" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   );
 }

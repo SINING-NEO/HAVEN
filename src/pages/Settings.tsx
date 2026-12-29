@@ -85,7 +85,7 @@ export function Settings() {
       <Link to="/lobby" className="text-sm underline">
         Places
       </Link>
-      <h1 className="mt-2 font-display text-4xl">Settings</h1>
+      <h1 className="mt-2 border-b-4 border-double border-line pb-2 font-display text-4xl">Settings</h1>
       <p className="mt-2 text-soft">
         Downloading gives you your name, messages, and Cafe conversation. Deleting removes your
         name and the words you wrote. Safety records can be kept without your name.

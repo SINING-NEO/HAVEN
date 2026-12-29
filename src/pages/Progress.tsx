@@ -78,7 +78,7 @@ export function Progress() {
       <Link to="/lobby" className="text-sm underline">
         Places
       </Link>
-      <h1 className="mt-2 font-display text-4xl">Your progress</h1>
+      <h1 className="mt-2 border-b-4 border-double border-line pb-2 font-display text-4xl">Your progress</h1>
       <p className="mt-2 text-soft">Only you can see this. It does not appear beside your name.</p>
       <ConnectionBanner context="Progress needs a connection to load." />
       {loading ? <p className="mt-4">Loading…</p> : null}
@@ -90,11 +90,11 @@ export function Progress() {
       {!loading && !error ? (
         <>
           <dl className="mt-6 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl border border-line bg-raised p-4">
+            <div className="entry-card">
               <dt className="text-sm font-semibold text-cp">Contribution {snapshot.cp}</dt>
               <dd className="mt-1">Times someone recognised how you showed up.</dd>
             </div>
-            <div className="rounded-2xl border border-line bg-raised p-4">
+            <div className="entry-card">
               <dt className="text-sm font-semibold text-garden">Receptiveness {snapshot.rp}</dt>
               <dd className="mt-1">Times you recognised someone else.</dd>
             </div>
