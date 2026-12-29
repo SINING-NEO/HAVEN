@@ -9,17 +9,6 @@ const SKIN_DEEP = "#C9926E";
 const HAIR = "#3A2C28";
 const EYE = "#243028";
 
-function cloth(hex: string, toward: number, amount: number) {
-  const value = Number.parseInt(hex.replace("#", ""), 16);
-  const channel = (shift: number) => {
-    const current = (value >> shift) & 255;
-    return Math.round(current + (toward - current) * amount);
-  };
-  return `#${[channel(16), channel(8), channel(0)]
-    .map((part) => part.toString(16).padStart(2, "0"))
-    .join("")}`;
-}
-
 function Limb({
   length,
   radius,
@@ -66,8 +55,10 @@ export function Human({
   const head = useRef<Group>(null);
   const phase = useRef(0);
   const shirt = color;
-  const trousers = useMemo(() => cloth(color, 28, 0.55), [color]);
+  const trousers = useMemo(() => ["#4A4E69", "#6B5B4B", "#3E5C57", "#7A5560"][Number.parseInt(color.slice(1), 16) % 4], [color]);
   useFrame((_, delta) => {
+    // Gentle idle breathing, off with reduced motion.
+    if (spine.current) spine.current.scale.y = calm ? 1 : 1 + Math.sin(performance.now() / 600) * 0.025;
     const step = Math.min(delta, 0.05);
     const moving = pose === "stand" && motion?.current.moving === true && !calm;
     if (moving) phase.current += step * 7.2;
@@ -153,7 +144,7 @@ export function Human({
         </group>
         <group ref={spine} position={[0, 0.08, 0]}>
           <mesh position={[0, 0.2, 0]} castShadow>
-            <capsuleGeometry args={[0.14, 0.26, 6, 12]} />
+            <capsuleGeometry args={[0.16, 0.24, 8, 14]} />
             <meshStandardMaterial color={shirt} roughness={0.72} />
           </mesh>
           <mesh position={[0, 0.4, 0]}>
@@ -180,7 +171,7 @@ export function Human({
               </mesh>
             </group>
           </group>
-          <group ref={head} position={[0, 0.52, 0]}>
+          <group ref={head} position={[0, 0.54, 0]} scale={1.18}>
             <mesh castShadow>
               <sphereGeometry args={[0.13, 24, 18]} />
               <meshStandardMaterial color={SKIN} roughness={0.48} />

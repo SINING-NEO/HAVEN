@@ -87,6 +87,9 @@ function renderRoom() {
 async function enter() {
   const view = renderRoom();
   await screen.findByLabelText("Message");
+  // Heartbeat listens for visibility after the visit is painted. Flush that effect
+  // so a test can background the tab without racing the subscription.
+  await act(async () => {});
   return view;
 }
 

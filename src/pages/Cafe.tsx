@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { useHelp } from "../components/Help";
-import { PlaceStamp } from "../components/PlaceArt";
+import { Barista } from "../components/PlaceArt";
 import { Screen } from "../components/Screen";
 import {
   keepPreference,
@@ -39,6 +39,7 @@ export function Cafe() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [lines, setLines] = useState<BaristaMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [picked, setPicked] = useState("");
   const [pendingChip, setPendingChip] = useState<InteractionPreference | null>(null);
   const [suggest, setSuggest] = useState<string | null>(null);
   const [listen, setListen] = useState(false);
@@ -96,9 +97,11 @@ export function Cafe() {
   async function turn(body: string, chip: InteractionPreference | null) {
     if (!sessionId || replying) return;
     if (!navigator.onLine) {
+      setPicked("");
       setError("offline");
       return;
     }
+    setPicked(chip ?? "");
     setReplying(true);
     setError("");
     try {
@@ -138,6 +141,7 @@ export function Cafe() {
       if (result.end) setSessionId(null);
       setDraft("");
     } catch (caught) {
+      setPicked("");
       setError(errorCode(caught));
     } finally {
       setReplying(false);
@@ -216,8 +220,8 @@ export function Cafe() {
           <p className="text-sm font-semibold text-soft">The Cafe</p>
           <h1 className="mt-1 break-words font-display text-4xl">Hi {profile.pseudonym}.</h1>
         </div>
-        <div className="size-16 shrink-0">
-          <PlaceStamp slug="cafe" />
+        <div className="h-20 w-20 shrink-0 rotate-3 overflow-hidden rounded-full border-4 border-dashed border-cafe bg-raised p-1 [&>svg]:rounded-full">
+          <Barista />
         </div>
       </header>
       <ConnectionBanner context="The host and live places need a connection. Help is still available." />
@@ -269,9 +273,7 @@ export function Cafe() {
               {lines.map((line) => (
                 <li
                   key={line.id}
-                  className={`w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 ${
-                    line.role === "member" ? "ml-auto bg-ink text-paper" : "border border-line bg-raised"
-                  }`}
+                  className={`w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl border border-line px-3 py-2 text-ink ${line.role === "member" ? "ml-auto bg-[#e3ece2]" : "bg-[#efe6d6]"}`}
                 >
                   <span className="block text-xs font-semibold">{line.role === "member" ? "You" : "Cafe host"}</span>
                   {line.body}
@@ -288,8 +290,9 @@ export function Cafe() {
                       key={chip.id}
                       type="button"
                       disabled={replying}
-                      className="min-h-11 rounded-xl border border-line bg-raised px-3 py-2 text-sm disabled:opacity-60"
-                      onClick={() => void turn("", chip.id)}
+                      aria-pressed={picked === chip.id}
+                      className="menu-reply text-sm disabled:opacity-60"
+                      onClick={() => { void turn("", chip.id); }}
                     >
                       {chip.label}
                     </button>

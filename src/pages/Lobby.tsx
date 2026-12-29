@@ -1,18 +1,17 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { ConnectionBanner } from "../components/ConnectionBanner";
-import { PlaceStamp } from "../components/PlaceArt";
 import { Screen } from "../components/Screen";
 import { loadLobby } from "../lib/api";
 import { useSession } from "../lib/session";
 import type { LobbyRoom } from "../lib/types";
 
 const accents: Record<string, string> = {
-  cafe: "border-l-cafe",
-  garden: "border-l-garden",
-  lounge: "border-l-lounge",
-  study: "border-l-study",
-  campfire: "border-l-campfire",
+  cafe: "border-t-cafe",
+  garden: "border-t-garden",
+  lounge: "border-t-lounge",
+  study: "border-t-study",
+  campfire: "border-t-campfire",
 };
 
 const secondary = "inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line bg-raised px-3 py-2 text-sm font-semibold hover:border-soft";
@@ -34,13 +33,11 @@ function PlaceCard({ room, suggested }: { room: LobbyRoom; suggested: boolean })
   const state = availability(room);
   const free = room.capacity - room.seats_taken;
   const next = room.next_opens && state !== "cohort" && state !== "open" ? new Date(room.next_opens) : null;
-  const base = `flex min-h-11 items-start gap-3 rounded-2xl border border-l-4 border-line px-3 py-3 sm:gap-4 sm:px-4 ${accents[room.slug] ?? ""}`;
+  const base = `flex h-full min-h-11 flex-row items-start gap-3 sm:flex-col sm:items-stretch rounded-2xl border border-t-4 border-line p-3 shadow-md shadow-ink/5 ${accents[room.slug] ?? ""}`;
   const content = (
     <>
-      <div aria-hidden="true" className="size-14 shrink-0 sm:size-16">
-        <PlaceStamp slug={room.slug} />
-      </div>
-      <div className="min-w-0 flex-1">
+      <img src={`/covers/${room.slug}.svg`} alt="" width="400" height="300" className="cover h-32 w-28 shrink-0 sm:h-auto sm:w-full sm:aspect-[4/3]" />
+      <div className="flex min-w-0 flex-1 flex-col self-stretch">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h3 className="font-display text-xl leading-tight">{room.name}</h3>
           {room.slug === "cafe" ? <span className="text-sm text-soft">Peer room</span> : null}
@@ -62,15 +59,15 @@ function PlaceCard({ room, suggested }: { room: LobbyRoom; suggested: boolean })
             </time>
           </p>
         ) : null}
+      {state === "open" ? <span aria-hidden="true" className="mt-2 flex min-h-11 items-center justify-center rounded-xl bg-ink font-semibold text-paper sm:mt-auto">Join room</span> : null}
       </div>
-      {state === "open" ? <span aria-hidden="true" className="shrink-0 self-center text-lg text-good">→</span> : null}
     </>
   );
 
   return state === "open" ? (
     <Link to={`/room/${room.slug}`} className={`${base} bg-raised hover:border-good`}>{content}</Link>
   ) : (
-    <div className={`${base} bg-paper`}>{content}</div>
+    <div className={`${base} bg-raised`}>{content}</div>
   );
 }
 
@@ -81,7 +78,7 @@ function PlaceGroup({ title, rooms, suggested }: { title: string; rooms: LobbyRo
         <h2 className="text-lg font-semibold">{title}</h2>
         <span aria-hidden="true" className="rounded-full bg-ink/5 px-2 text-sm text-soft">{rooms.length}</span>
       </div>
-      <ul className="mt-2 grid gap-2">
+      <ul className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {rooms.map((room) => (
           <li key={room.slug}>
             <PlaceCard room={room} suggested={room.slug === suggested} />
@@ -161,7 +158,7 @@ export function Lobby() {
 
   const canBrowse = profile.status === "active" || profile.status === "points_frozen";
   return (
-    <Screen>
+    <Screen wide>
       <header>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

@@ -1,17 +1,24 @@
 import type { ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { useSession } from "../lib/session";
 import { HelpButton } from "./Help";
 
 export function Screen({
   children,
   liftHelp = false,
+  wide = false,
 }: {
   children: ReactNode;
   liftHelp?: boolean;
+  wide?: boolean;
 }) {
+  const { session, profile } = useSession();
+  const { pathname } = useLocation();
+  const places = pathname === "/lobby" || pathname.startsWith("/room/");
   return (
     <div className="haven-page min-h-screen text-ink">
-      <div className="mx-auto w-full max-w-[720px] px-4 sm:px-6">
-        <div className="flex items-center justify-between gap-3 border-b border-line py-3">
+      <div className={`mx-auto w-full px-4 sm:px-6 ${wide ? "max-w-[1200px]" : "max-w-[720px]"}`}>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-line py-3">
           <div className="flex items-center gap-2 font-display text-xl tracking-[0.12em]">
             <svg aria-hidden="true" viewBox="0 0 32 32" className="size-8 text-study">
               <rect width="32" height="32" rx="9" fill="currentColor" />
@@ -20,7 +27,12 @@ export function Screen({
             </svg>
             HAVEN
           </div>
-          <span className="text-sm text-soft">Peer spaces · Singapore</span>
+          {session && profile ? (
+            <nav aria-label="Main" className="flex gap-1">
+              <Link className="tab" to="/lobby" aria-current={places ? "page" : undefined}>Places</Link>
+              <Link className="tab" to="/settings" aria-current={pathname === "/settings" ? "page" : undefined}>Settings</Link>
+            </nav>
+          ) : <span className="text-sm text-soft">Peer spaces · Singapore</span>}
         </div>
         <main className="py-5 pb-24 sm:py-7 sm:pb-24">{children}</main>
       </div>
